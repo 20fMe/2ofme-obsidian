@@ -1,0 +1,10 @@
+{
+	"id": "2ofme",
+	"name": "2ofMe",
+	"version": "0.1.0",
+	"minAppVersion": "1.0.0",
+	"description": "Sync people from 2ofMe into notes, one note per person.",
+	"author": "2ofMe",
+	"authorUrl": "https://get2ofme.com",
+	"isDesktopOnly": false
+}
