@@ -19,6 +19,8 @@ export interface Person {
 	phones: string[];
 	linkedin: string | null;
 	lastTalked: string | null;
+	/** A number that changes with their photo. Null: none. */
+	photo: number | null;
 }
 
 export interface Company {
@@ -282,6 +284,10 @@ export class TwoOfMeApi {
 	}
 
 	private async ask<T>(method: string, path: string, body?: object, turn = this.turn): Promise<T> {
+		return (await this.answer(method, path, body, turn)).json as T;
+	}
+
+	private async answer(method: string, path: string, body?: object, turn = this.turn): Promise<RequestUrlResponse> {
 		let signIn = this.signIn;
 		if (!signIn || turn !== this.turn) throw new SignedOut('Connect to 2ofMe first.');
 		const { account } = signIn;
@@ -315,7 +321,7 @@ export class TwoOfMeApi {
 			const said = answer.json as { error?: string };
 			throw new Refused(answer.status, said.error ?? `2ofMe answered ${answer.status}.`);
 		}
-		return answer.json as T;
+		return answer;
 	}
 
 	private async everything<T>(what: 'people' | 'companies', strength: number): Promise<T[]> {
@@ -348,6 +354,11 @@ export class TwoOfMeApi {
 
 	companies(strength: number): Promise<Company[]> {
 		return this.everything<Company>('companies', strength);
+	}
+
+	/** Their photo, a JPEG. */
+	async photo(person: string): Promise<ArrayBuffer> {
+		return (await this.answer('GET', `/obsidian/people/${encodeURIComponent(person)}/photo`)).arrayBuffer;
 	}
 
 	async saveNote(person: string, text: string): Promise<void> {

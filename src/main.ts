@@ -1,7 +1,10 @@
 import { App, debounce, Modal, Notice, Platform, Plugin, Setting, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { Refused, SignedOut, TryLater, TwoOfMeApi } from './api';
-import { addLogo } from './icon';
+import { Contacts, CONTACTS_VIEW } from './contacts';
+import { ContactsView } from './contacts-view';
+import { addLogo, LOGO } from './icon';
 import { Changed, companiesFolder, inside, Notes, peopleFolder } from './notes';
+import { Photos } from './photos';
 import { TwoOfMeSettingTab } from './settings';
 import { add, DEFAULT_DATA, loadDevice, newDevice, Gone, NoteState, saveDevice, TextState, ThisDevice, TwoOfMeData, UNSURE } from './state';
 
@@ -31,8 +34,14 @@ export default class TwoOfMePlugin extends Plugin {
 	data!: TwoOfMeData;
 	api!: TwoOfMeApi;
 	notes!: Notes;
+	contacts!: Contacts;
+	/** Obsidian's own lists, Bases, are on: without them Contacts would open to nothing. */
+	lists = false;
 
 	private device!: ThisDevice;
+	private photos!: Photos;
+	/** The lists open now. */
+	private readonly views = new Set<ContactsView>();
 	private status!: HTMLElement;
 	private settingTab!: TwoOfMeSettingTab;
 	private readonly timers = new Map<string, number>();
@@ -66,6 +75,19 @@ export default class TwoOfMePlugin extends Plugin {
 			() => this.data,
 			() => this.device,
 		);
+		this.contacts = new Contacts(this.app, () => this.data);
+		this.photos = this.photosHere();
+		this.lists = this.registerBasesView(CONTACTS_VIEW, {
+			name: '2ofMe contacts',
+			icon: LOGO,
+			factory: (controller, container) => {
+				const view = new ContactsView(controller, container, (path) => this.photoOf(path));
+				this.views.add(view);
+				view.register(() => this.views.delete(view));
+				void this.photos.load();
+				return view;
+			},
+		});
 		this.status = this.addStatusBarItem();
 		this.registerDomEvent(this.status, 'click', () => {
 			if (this.signedOut) void this.connect();
@@ -89,6 +111,7 @@ export default class TwoOfMePlugin extends Plugin {
 			this.registerEvent(this.app.workspace.on('file-open', (file) => this.opened(file)));
 			this.registerInterval(window.setInterval(() => void this.sync(), EVERY_HOUR));
 			this.opened(this.app.workspace.getActiveFile());
+			void this.reopenLists();
 			// Obsidian closed before it was known how many were deleted, or before the answer.
 			if (Object.keys(this.device.gone).length) this.askThenDelete();
 			void this.sync();
@@ -102,6 +125,8 @@ export default class TwoOfMePlugin extends Plugin {
 		this.leave();
 		this.keep();
 		this.closed = true;
+		this.photos.close();
+		this.drawSoon.cancel();
 		this.askThenDelete.cancel();
 		this.lookAgain.cancel();
 		this.keepSoon.cancel();
@@ -130,7 +155,11 @@ export default class TwoOfMePlugin extends Plugin {
 	private own(account: string): void {
 		this.leave();
 		this.data.account = account;
-		if (this.device.account !== account) this.device = newDevice(account);
+		if (this.device.account !== account) {
+			void this.photos.forget();
+			this.device = newDevice(account);
+			this.photosAgain();
+		}
 		this.device.signedIn = true;
 	}
 
@@ -150,6 +179,7 @@ export default class TwoOfMePlugin extends Plugin {
 		this.open = this.personOf(this.app.workspace.getActiveFile());
 		this.settingTab.refresh();
 		this.showStatus();
+		this.drawSoon();
 	}
 
 	async save(): Promise<void> {
@@ -219,8 +249,10 @@ export default class TwoOfMePlugin extends Plugin {
 					if (this.data !== data || !still()) throw new Refused(400, 'Press Connect again.');
 				} catch (e) {
 					// Not theirs, and what waited for the account of before still waits.
+					const other = this.device !== before.device;
 					this.device = before.device;
 					this.device.signedIn = before.signedIn;
+					if (other) this.photosAgain();
 					if (this.data === data) data.account = before.account;
 					await this.save().catch(() => undefined);
 					throw e;
@@ -239,6 +271,7 @@ export default class TwoOfMePlugin extends Plugin {
 
 	async disconnect(): Promise<void> {
 		const ending = this.api.disconnect(); // the keys are gone from here at once
+		const forgetting = this.photos.forget();
 		this.leave();
 		// No note was made yet: any account can connect.
 		this.device.signedIn = false;
@@ -248,7 +281,8 @@ export default class TwoOfMePlugin extends Plugin {
 			this.device = newDevice('');
 		}
 		await this.save();
-		await ending;
+		await Promise.all([ending, forgetting]);
+		this.photosAgain();
 		this.settingTab.refresh();
 		this.showStatus();
 	}
@@ -332,6 +366,10 @@ export default class TwoOfMePlugin extends Plugin {
 			}
 			const failed = await this.notes.write(people, companies, again);
 			if (this.data !== data) throw new Changed();
+			if (this.lists && data.begun) await this.contacts.make(again).catch((e: unknown) => console.error('2ofMe: the list was not made', e));
+			if (this.data !== data) throw new Changed();
+			// After the notes, and nothing waits for them.
+			if (this.contacts.file) void this.photos.update(people, (id) => this.api.photo(id), () => this.data === data && this.mine);
 			for (const p of people) {
 				const text = device.texts[p.person];
 				if (!text?.unknown) continue;
@@ -694,8 +732,47 @@ export default class TwoOfMePlugin extends Plugin {
 		const all: NoteState[] = [...Object.values(this.data.peopleNotes), ...Object.values(this.data.companyNotes)];
 		for (const note of all) if (note.path) note.path = moved(note.path);
 		this.data.copies = this.data.copies.map(moved);
+		if (this.data.contacts) this.data.contacts.path = moved(this.data.contacts.path);
+		void this.contacts.follow().catch((e: unknown) => console.error('2ofMe: the list did not follow its folder', e));
 		this.saveSoon();
 	}
+
+	// The list of everyone
+
+	private photosHere(): Photos {
+		return new Photos(this.device.photos, () => this.drawSoon());
+	}
+
+	/** A list left open while the plugin was updated is still the one of before: it is opened again, in its place. */
+	private async reopenLists(): Promise<void> {
+		for (const leaf of this.app.workspace.getLeavesOfType('bases')) {
+			const list = leaf.view.containerEl.querySelector('.twoofme-contacts');
+			if (!list || [...this.views].some((view) => view.shows(list))) continue;
+			const state = leaf.getViewState();
+			await leaf.setViewState({ type: 'empty' });
+			await leaf.setViewState(state);
+		}
+	}
+
+	/** Those of before are no longer shown: this device's, or this account's, from now on. */
+	private photosAgain(): void {
+		this.photos.close();
+		this.photos = this.photosHere();
+		if (this.views.size) void this.photos.load();
+		this.drawSoon();
+	}
+
+	private photoOf(path: string): string | undefined {
+		if (!this.mine) return undefined;
+		const notes = this.data.peopleNotes;
+		for (const id in notes) if (notes[id]?.path === path) return this.photos.url(id);
+		return undefined;
+	}
+
+	/** Photos come one by one: the lists are drawn once for many. */
+	private readonly drawSoon = debounce(() => {
+		for (const view of this.views) view.draw();
+	}, 300, false);
 
 	// The status bar
 

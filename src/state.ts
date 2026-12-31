@@ -32,6 +32,8 @@ export interface TwoOfMeData {
 	companyNotes: Record<string, NoteState>;
 	/** Files that say they are someone's note while that note is elsewhere: duplicates, which are the person's own. */
 	copies: string[];
+	/** The list of everyone: where it is, and the People folder it names. Missing: none made yet. */
+	contacts?: { path: string; shows: string };
 }
 
 export const DEFAULT_DATA: TwoOfMeData = {
@@ -82,12 +84,14 @@ export interface ThisDevice {
 	/** Those to delete in 2ofMe. */
 	toDelete: Record<string, Gone>;
 	texts: Record<string, TextState>;
+	/** The name of the storage people's photos are in, on this device. */
+	photos: string;
 }
 
 const KEPT = '2ofme';
 
 export function newDevice(account: string): ThisDevice {
-	return { account, signedIn: account !== '', begun: false, toSend: [], gone: {}, toDelete: {}, texts: {} };
+	return { account, signedIn: account !== '', begun: false, toSend: [], gone: {}, toDelete: {}, texts: {}, photos: `2ofme-photos-${crypto.randomUUID()}` };
 }
 
 export function loadDevice(app: App): ThisDevice {

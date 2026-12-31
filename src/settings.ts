@@ -94,7 +94,9 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 		}
 		const row = new Setting(containerEl)
 			.setName('Create notes')
-			.setDesc('One per person, and one per company. These are new notes. The ones you already have don’t change.');
+			.setDesc(
+				`One per person${plugin.lists ? ', one per company, and Contacts, a list of everyone' : ', and one per company'}. These are new notes. The ones you already have don’t change.`,
+			);
 		void this.count(level, row);
 	}
 
@@ -166,6 +168,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 					await plugin.notes.renameFolder(now[0], old[0]).catch(() => undefined); // both, or neither
 					new Notice((e as Error).message);
 				}
+				if (data.folder === to) await plugin.contacts.move(before, to).catch((e: unknown) => console.error('2ofMe: the list stayed where it was', e));
 			}
 			await plugin.save();
 		}

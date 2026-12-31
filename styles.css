@@ -2,3 +2,119 @@
 	display: inline-flex;
 	margin-inline-end: var(--size-4-1);
 }
+
+.twoofme-contacts {
+	container-type: inline-size;
+}
+
+.twoofme-contacts table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-ui-medium);
+}
+
+.twoofme-contacts thead th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--background-primary);
+	color: var(--text-faint);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-normal);
+}
+
+.twoofme-contacts :is(th, td) {
+	padding: var(--size-4-2) var(--size-4-3);
+	text-align: start;
+	vertical-align: middle;
+	overflow-wrap: anywhere;
+}
+
+.twoofme-contacts :is(th, td):first-child {
+	padding-inline-start: var(--size-4-8);
+}
+
+.twoofme-contacts :is(th, td):last-child {
+	padding-inline-end: var(--size-4-8);
+}
+
+.twoofme-contacts td {
+	color: var(--text-muted);
+}
+
+.twoofme-contacts .mod-day {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.twoofme-contacts .twoofme-group th {
+	padding-top: var(--size-4-6);
+	color: var(--text-muted);
+	font-weight: var(--font-semibold);
+}
+
+.twoofme-contacts a,
+.twoofme-contacts .internal-link {
+	color: var(--text-normal);
+	text-decoration: none;
+}
+
+.twoofme-contacts :is(a, .internal-link):not(.twoofme-who):hover,
+.twoofme-who:hover .twoofme-name {
+	text-decoration: underline;
+}
+
+.twoofme-who {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+}
+
+.twoofme-face {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 38px;
+	height: 38px;
+	overflow: hidden;
+	border-radius: 50%;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-medium);
+}
+
+.twoofme-face img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.twoofme-words {
+	display: flex;
+	flex-direction: column;
+	line-height: var(--line-height-tight);
+}
+
+.twoofme-name {
+	font-weight: var(--font-semibold);
+}
+
+.twoofme-job {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.twoofme-nobody {
+	padding: var(--size-4-8);
+	color: var(--text-muted);
+	text-align: center;
+}
+
+/* A phone, or a narrow side panel: who, and the last column. */
+@container (max-width: 520px) {
+	.twoofme-contacts :is(th, td):not(:first-child, :last-child) {
+		display: none;
+	}
+}

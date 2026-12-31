@@ -113,6 +113,11 @@ export class Vault extends Events {
 		file.stat.mtime = Date.now();
 		this.trigger('modify', file);
 	}
+	async process(file: TFile, change: (content: string) => string) {
+		const content = change(await this.read(file));
+		await this.modify(file, content);
+		return content;
+	}
 	/** Deleting a folder says so for each note in it. */
 	async delete(file: TAbstractFile) {
 		if (file instanceof TFolder) for (const child of [...file.children]) await this.delete(child);
@@ -186,6 +191,7 @@ export class App {
 	workspace = Object.assign(new Events(), {
 		active: null as TFile | null,
 		getActiveFile: () => this.workspace.active,
+		getLeavesOfType: () => [],
 		onLayoutReady: (ready: () => void) => ready(),
 	});
 	/** The plugin's data.json: words on disk, so nothing is shared by accident. */
@@ -389,6 +395,13 @@ export class Plugin {
 	addStatusBarItem() {
 		return this.status;
 	}
+	/** Bases, Obsidian's own lists, are on. */
+	static bases = true;
+	view: { factory: (controller: unknown, container: unknown) => BasesView } | null = null;
+	registerBasesView(_id: string, view: NonNullable<Plugin['view']>) {
+		if (Plugin.bases) this.view = view;
+		return Plugin.bases;
+	}
 	addSettingTab(tab: PluginSettingTab) {
 		this.tab = tab;
 	}
@@ -425,6 +438,38 @@ export function debounce(run: () => unknown, wait: number, again: boolean) {
 
 export const Platform = { isMobile: false };
 
+export class BasesView {}
+export class NullValue {}
+export const Keymap = { isModEvent: () => false };
+
+/** The device's own storage, by name then by person. Only what the plugin asks of it. */
+export const storage = new Map<string, Map<string, unknown>>();
+const answers = <T>(result: () => T) => {
+	const request = { result: undefined as T, error: null, onsuccess: () => undefined, onupgradeneeded: () => undefined };
+	setImmediate(() => {
+		request.result = result();
+		request.onupgradeneeded();
+		request.onsuccess();
+	});
+	return request;
+};
+Object.assign(globalThis, {
+	indexedDB: {
+		open: (name: string) =>
+			answers(() => {
+				const rows = storage.get(name) ?? new Map<string, unknown>();
+				storage.set(name, rows);
+				const table = {
+					getAll: () => answers(() => [...rows.values()]),
+					put: (row: { person: string }) => answers(() => void rows.set(row.person, row)),
+					delete: (person: string) => answers(() => void rows.delete(person)),
+				};
+				return { createObjectStore: () => undefined, transaction: () => ({ objectStore: () => table }), close: () => undefined };
+			}),
+		deleteDatabase: (name: string) => answers(() => void storage.delete(name)),
+	},
+});
+
 export const addIcon = () => undefined;
 export const setIcon = () => undefined;
 
@@ -438,6 +483,7 @@ export interface RequestUrlResponse {
 	status: number;
 	headers: Record<string, string>;
 	json: unknown;
+	arrayBuffer: ArrayBuffer;
 }
 
 /** Who answers the plugin's requests: the test's own server. */

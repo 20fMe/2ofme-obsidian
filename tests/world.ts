@@ -5,7 +5,7 @@ import type { App as RealApp, PluginManifest } from 'obsidian';
 import type { Company, Person } from '../src/api';
 import TwoOfMePlugin from '../src/main';
 import type { ThisDevice, TwoOfMeData } from '../src/state';
-import { App, Modal, network, Notice, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, TFile } from './fake-obsidian';
+import { App, Modal, network, Notice, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, storage, TFile } from './fake-obsidian';
 
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
@@ -16,7 +16,7 @@ export function person(id: string, more: Partial<Person> = {}): Person {
 		.split('-')
 		.map((w) => w.charAt(0).toUpperCase() + w.slice(1))
 		.join(' ');
-	return { person: id, name, role: null, company: null, companyId: null, emails: [], phones: [], linkedin: null, lastTalked: null, ...more };
+	return { person: id, name, role: null, company: null, companyId: null, emails: [], phones: [], linkedin: null, lastTalked: null, photo: null, ...more };
 }
 
 export const DANA = person('dana-ortiz', {
@@ -42,6 +42,8 @@ export class Server {
 	companies: Company[] = [ACME];
 	/** The text 2ofMe has, by person. */
 	notes = new Map<string, string>();
+	/** The photo 2ofMe has, by person. */
+	photos = new Map<string, string>();
 	/** Every request, as "PUT /obsidian/notes/dana-ortiz". */
 	asked: string[] = [];
 	requests: RequestUrlParam[] = [];
@@ -102,6 +104,12 @@ export class Server {
 		if (url.pathname === '/obsidian/counts') return said(200, { people: { '5': 1, '4': 2, '3': this.people.length, '2': 1200 } });
 		if (url.pathname === '/obsidian/people') return this.page('people', this.people, url);
 		if (url.pathname === '/obsidian/companies') return this.page('companies', this.companies, url);
+		const whose = /^\/obsidian\/people\/(.+)\/photo$/.exec(url.pathname)?.[1];
+		if (whose) {
+			const photo = this.photos.get(decodeURIComponent(whose));
+			if (photo === undefined) return said(404, { error: 'No photo of this person.' });
+			return { ...said(200, null), arrayBuffer: new TextEncoder().encode(photo).buffer as ArrayBuffer };
+		}
 		const id = decodeURIComponent(url.pathname.replace('/obsidian/notes/', ''));
 		if (request.method === 'DELETE') {
 			this.notes.delete(id);
@@ -136,7 +144,7 @@ export class Server {
 }
 
 export function said(status: number, json: unknown, headers: Record<string, string> = {}): RequestUrlResponse {
-	return { status, json, headers };
+	return { status, json, headers, arrayBuffer: new ArrayBuffer(0) };
 }
 
 /** Lets everything already started finish. */
@@ -169,6 +177,8 @@ export class World {
 		Modal.shown = [];
 		Notice.said = [];
 		Platform.isMobile = false;
+		Plugin.bases = true;
+		storage.clear();
 		Object.assign(globalThis, { open: (url: string) => this.browser.push(url) });
 	}
 
@@ -234,6 +244,11 @@ export class World {
 
 	get data(): TwoOfMeData {
 		return JSON.parse(this.app.dataJson ?? '{}') as TwoOfMeData;
+	}
+	/** The photos kept on this device: each person and the number of their photo. */
+	get photos(): Record<string, number> {
+		const rows = [...(storage.get(this.device.photos)?.values() ?? [])] as { person: string; version: number }[];
+		return Object.fromEntries(rows.map((r) => [r.person, r.version]));
 	}
 	/** What this device still has to do. */
 	get device(): ThisDevice {

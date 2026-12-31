@@ -1,52 +1,53 @@
 # 2ofMe for Obsidian
 
-Keep one note per person from [2ofMe](https://get2ofme.com) in your Obsidian vault.
+Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyone, and a note for each person. What you write in a note goes to 2ofMe, and makes that person's brief better.
 
-- **See who someone is.** Their job, company, email, phone, LinkedIn and when you last talked are at the top of their note, kept up to date.
-- **What you write in a person's note goes to 2ofMe**, for a better brief on them. Company notes and all your other notes stay in Obsidian.
+2ofMe is an app that keeps track of the people you know, from your email, calendar and messages. The plugin is free, and needs a 2ofMe account.
 
-**Status:** in development. It isn't open to 2ofMe accounts yet.
+![The Contacts list in Obsidian: each person's photo, name and job, company, email and the day you last talked](docs/images/contacts.png)
 
-## What it does in your vault
+> **Status: in development.** It isn't in Obsidian's plugin directory yet, or open to 2ofMe accounts. The steps below say how it will work.
 
-- It makes two folders, People and Companies, in the folder you pick. It changes no note outside them.
-- In its own notes it writes only its own Properties. An update never changes your text, nor a Property you wrote or corrected yourself.
-- A note is known by its `2ofMe ID`. Take that out, or move the note out of the People folder, and it is an ordinary note of yours again.
-- Any note in the People folder with a `2ofMe ID` counts as that person's note, also one you put there yourself, and what is written in it is sent. A duplicate of a note stays yours alone.
-- A note you delete, or empty, is deleted in 2ofMe too. More than 10 at once: it asks first.
-- It talks to 2ofMe only. You sign in in your browser, once on each device, and the sign-in stays there, in Obsidian's secret storage.
-- 2ofMe's server keeps the text of your people's notes, and counts how often the plugin reads people, and saves and removes notes. The plugin itself measures nothing. See [2ofMe's privacy policy](https://get2ofme.com/privacy).
+## Is it for me?
 
-## Run it on your computer
+**Yes, if** you use 2ofMe, and you like to write about people in Obsidian.
 
-You need [Node.js](https://nodejs.org) 22 or later. Use a test vault, not your real one.
+- **You see everyone in one list.** The people you talked to last come first. Sort it, filter it, or click a name to open the note.
+- **You open a note and know who it is.** Job, company, email, phone, LinkedIn and the day you last talked stay up to date.
+- **You write once.** 2ofMe uses your words in the brief you read before you meet.
+- **You see who you know at a company.** Each company has a note too, with its people.
 
-1. Clone this repo into your test vault, at `.obsidian/plugins/2ofme`:
+![Dana Ortiz's note in Obsidian: job, company, email, phone, LinkedIn and the day you last talked are at the top, with your own words below](docs/images/note.png)
 
-   ```bash
-   git clone https://github.com/20fMe/2ofme-obsidian.git .obsidian/plugins/2ofme
-   ```
+![Fieldstone's note in Obsidian: its website, industry and size, and the two people you know there](docs/images/company.png)
 
-2. In that folder, install and build:
+**Not yet, if** you don't have a 2ofMe account: the plugin does nothing without one. It also makes new notes, and doesn't fill in the ones you already have about people.
 
-   ```bash
-   npm install
-   npm run dev
-   ```
+## I want to use it
 
-3. In Obsidian, open **Settings → Community plugins** and turn on **2ofMe**.
+1. In Obsidian, open **Settings → Community plugins**, install **2ofMe** and turn it on.
+2. In its settings, press **Connect 2ofMe**. Your browser opens: sign in and press **Allow**.
+3. Pick who gets a note, and where the notes go.
+4. Press **Create notes**.
 
-`npm run dev` rebuilds each time you save a file. Reload Obsidian to see the change. To use a 2ofMe of your own, name it when you start: `TWOOFME_SERVER=http://localhost:8000 npm run dev`. A published build always uses 2ofMe's.
+Next: [the user guide](docs/user-guide.md).
 
-## Make a change
+## What happens to my notes?
 
-1. Create a branch.
-2. Add a test for what you change, in `tests/`. The tests run the plugin in a vault in memory, against a made-up 2ofMe: you need neither Obsidian nor an account.
-3. Run `npm run build`, `npm run lint` and `npm test`.
-4. Open a pull request. The same checks run on it, with a scan of the libraries and one for secrets.
+- **Sent to 2ofMe:** only what you write in the notes of its People folder. All your other notes stay in Obsidian.
+- **Kept as you wrote it:** an update never changes your text.
+- **Deleted in both places:** delete a person's note in Obsidian, and 2ofMe deletes what you wrote in it.
+- **Where it connects:** only to 2ofMe, to read your people and their photos, and save your notes.
 
-Never commit an API key or anyone's contact details: this repo is public.
+More: [what is sent, and what deleting does](docs/user-guide.md#what-goes-to-2ofme), and [2ofMe's privacy policy](https://get2ofme.com/privacy).
 
-## License
+## I'm a developer
 
-[MIT](LICENSE)
+| I want to | Start here |
+|---|---|
+| Run it on my computer | [Run it](CONTRIBUTING.md#run-it) |
+| Understand the code | [How the code is organized](CONTRIBUTING.md#how-the-code-is-organized) |
+| Change something | [Make a change](CONTRIBUTING.md#make-a-change) |
+| Report a bug | [Issues](https://github.com/20fMe/2ofme-obsidian/issues). They are public: leave out names, contact details and your notes |
+
+[MIT license](LICENSE)
