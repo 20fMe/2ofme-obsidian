@@ -62,7 +62,7 @@ It goes two minutes after you stop writing, when you leave the note, or when you
 | Delete or empty more than 10 notes at once | Obsidian asks first. Until you say yes, 2ofMe keeps them |
 | Move a note out of the People folder | 2ofMe keeps what it has. The note is no longer updated or sent |
 | Take out its `2ofMe ID` | The same |
-| Duplicate a note | The copy is yours alone: never updated, never sent |
+| Duplicate a note | The copy is yours alone: never updated, never sent. Do it while the plugin is on: if the first note is gone before the plugin sees both, the copy counts as that person's note |
 | Put a note with a `2ofMe ID` in the People folder yourself | It counts as that person's note, and is sent |
 
 **To get a deleted person's note back**, change **Who gets a note**, then press **Create notes**. It comes without your old text.

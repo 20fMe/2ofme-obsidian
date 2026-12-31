@@ -86,12 +86,16 @@ export interface ThisDevice {
 	texts: Record<string, TextState>;
 	/** The name of the storage people's photos are in, on this device. */
 	photos: string;
+	/** Those of before, until they are really deleted. */
+	photosToDelete: string[];
 }
 
 const KEPT = '2ofme';
 
+export const photosName = () => `2ofme-photos-${crypto.randomUUID()}`;
+
 export function newDevice(account: string): ThisDevice {
-	return { account, signedIn: account !== '', begun: false, toSend: [], gone: {}, toDelete: {}, texts: {}, photos: `2ofme-photos-${crypto.randomUUID()}` };
+	return { account, signedIn: account !== '', begun: false, toSend: [], gone: {}, toDelete: {}, texts: {}, photos: photosName(), photosToDelete: [] };
 }
 
 export function loadDevice(app: App): ThisDevice {

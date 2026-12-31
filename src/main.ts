@@ -4,9 +4,9 @@ import { Contacts, CONTACTS_VIEW } from './contacts';
 import { ContactsView } from './contacts-view';
 import { addLogo, LOGO } from './icon';
 import { Changed, companiesFolder, ID, inside, Notes, peopleFolder } from './notes';
-import { Photos } from './photos';
+import { deletePhotos, Photos } from './photos';
 import { TwoOfMeSettingTab } from './settings';
-import { add, DEFAULT_DATA, loadDevice, newDevice, Gone, NoteState, saveDevice, TextState, ThisDevice, TwoOfMeData, UNSURE } from './state';
+import { add, DEFAULT_DATA, loadDevice, newDevice, Gone, NoteState, photosName, saveDevice, TextState, ThisDevice, TwoOfMeData, UNSURE } from './state';
 
 const AFTER_LAST_CHANGE = 2 * 60_000;
 /** Obsidian saves what you typed up to two seconds later. */
@@ -112,6 +112,7 @@ export default class TwoOfMePlugin extends Plugin {
 			this.registerInterval(window.setInterval(() => void this.sync(), EVERY_HOUR));
 			this.opened(this.app.workspace.getActiveFile());
 			void this.reopenLists();
+			this.deleteOldPhotos();
 			// Obsidian closed before it was known how many were deleted, or before the answer.
 			if (Object.keys(this.device.gone).length) this.askThenDelete();
 			void this.sync();
@@ -156,8 +157,8 @@ export default class TwoOfMePlugin extends Plugin {
 		this.leave();
 		this.data.account = account;
 		if (this.device.account !== account) {
-			void this.photos.forget();
-			this.device = newDevice(account);
+			this.forgetPhotos();
+			this.device = { ...newDevice(account), photosToDelete: this.device.photosToDelete };
 			this.photosAgain();
 		}
 		this.device.signedIn = true;
@@ -271,18 +272,18 @@ export default class TwoOfMePlugin extends Plugin {
 
 	async disconnect(): Promise<void> {
 		const ending = this.api.disconnect(); // the keys are gone from here at once
-		const forgetting = this.photos.forget();
+		this.forgetPhotos();
 		this.leave();
 		// No note was made yet: any account can connect.
 		this.device.signedIn = false;
 		if (!this.data.begun && !this.device.begun) {
 			this.data.madeFor = 0;
 			this.data.account = '';
-			this.device = newDevice('');
+			this.device = { ...newDevice(''), photosToDelete: this.device.photosToDelete };
 		}
-		await this.save();
-		await Promise.all([ending, forgetting]);
 		this.photosAgain();
+		await this.save();
+		await ending;
 		this.settingTab.refresh();
 		this.showStatus();
 	}
@@ -369,7 +370,9 @@ export default class TwoOfMePlugin extends Plugin {
 			if (this.lists && data.begun) await this.contacts.make(again).catch((e: unknown) => console.error('2ofMe: the list was not made', e));
 			if (this.data !== data) throw new Changed();
 			// After the notes, and nothing waits for them.
-			void this.photos.update(this.contacts.file ? people : [], (id) => this.api.photo(id), () => this.data.account === data.account && this.mine);
+			const listed = this.lists && (await this.contacts.mine().catch(() => null));
+			if (this.data !== data) throw new Changed();
+			void this.photos.update(listed ? people : [], (id) => this.api.photo(id), () => this.data.account === data.account && this.mine);
 			for (const p of people) {
 				const text = device.texts[p.person];
 				if (!text?.unknown) continue;
@@ -719,6 +722,7 @@ export default class TwoOfMePlugin extends Plugin {
 	}
 
 	private renamed(file: TAbstractFile, from: string): void {
+		const before = [peopleFolder(this.data), this.data.contacts?.path].join();
 		const moved = (path: string) => (path === from ? file.path : inside(path, from) ? file.path + path.slice(from.length) : path);
 		if (file instanceof TFolder) {
 			// The folder renamed in Obsidian: the settings follow.
@@ -733,7 +737,10 @@ export default class TwoOfMePlugin extends Plugin {
 		for (const note of all) if (note.path) note.path = moved(note.path);
 		this.data.copies = this.data.copies.map(moved);
 		if (this.data.contacts) this.data.contacts.path = moved(this.data.contacts.path);
-		void this.contacts.follow().catch((e: unknown) => console.error('2ofMe: the list did not follow its folder', e));
+		// Once for a folder and once for the list itself, not for each note in it.
+		if (file.path === this.data.contacts?.path || before !== [peopleFolder(this.data), this.data.contacts?.path].join()) {
+			void this.contacts.follow().catch((e: unknown) => console.error('2ofMe: the list did not follow its folder', e));
+		}
 		this.saveSoon();
 	}
 
@@ -751,6 +758,27 @@ export default class TwoOfMePlugin extends Plugin {
 			const state = leaf.getViewState();
 			await leaf.setViewState({ type: 'empty' });
 			await leaf.setViewState(state);
+		}
+	}
+
+	/** They are gone from the lists at once, and from the device as soon as it allows it. */
+	private forgetPhotos(): void {
+		add(this.device.photosToDelete, this.device.photos);
+		this.device.photos = photosName();
+		this.photosAgain();
+		this.deleteOldPhotos();
+	}
+
+	/** Tried again each time Obsidian opens. */
+	private deleteOldPhotos(): void {
+		for (const name of [...this.device.photosToDelete]) {
+			deletePhotos(name).then(
+				() => {
+					this.device.photosToDelete = this.device.photosToDelete.filter((n) => n !== name);
+					this.keep();
+				},
+				(e: unknown) => console.error('2ofMe: photos were not deleted yet', e),
+			);
 		}
 	}
 

@@ -21,7 +21,7 @@ Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyon
 
 ![Fieldstone's note in Obsidian: its website, industry and size, and the two people you know there](docs/images/company.png)
 
-**Not yet, if** you don't have a 2ofMe account: the plugin does nothing without one. It also makes new notes, and doesn't fill in the ones you already have about people, unless a note has a `2ofMe ID` from an earlier setup.
+**Not yet, if** you don't have a 2ofMe account: the plugin does nothing without one. It also makes new notes, and doesn't fill in the ones you already have about people, unless a note in its folder already has a person's `2ofMe ID`: what you wrote in that one is sent.
 
 ## I want to use it
 

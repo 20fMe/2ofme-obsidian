@@ -58,7 +58,12 @@ export class Photos {
 		const request = indexedDB.open(this.name, 1);
 		request.onupgradeneeded = () => request.result.createObjectStore(TABLE, { keyPath: 'person' });
 		const db = await done(request);
-		db.onversionchange = () => db.close(); // being deleted
+		// Another window is deleting them: none stays here either.
+		db.onversionchange = () => {
+			db.close();
+			this.close();
+			this.changed();
+		};
 		try {
 			for (const photo of await done(db.transaction(TABLE).objectStore(TABLE).getAll() as IDBRequest<Photo[]>)) this.show(photo);
 		} catch (e) {
@@ -104,7 +109,9 @@ export class Photos {
 		if (!on()) return;
 		const old = [...new Set([...(here as string[]), ...this.kept.keys()])].filter((person) => !wanted.has(person));
 		if (old.length) {
-			await drop(old);
+			const dropped = drop(old);
+			this.changed();
+			await dropped;
 			if (!on()) return;
 		}
 		const missing = [...wanted].filter(([person, version]) => this.kept.get(person)?.version !== version);
@@ -129,23 +136,15 @@ export class Photos {
 		if (on()) this.changed();
 	}
 
-	private stop(): void {
-		this.closed = true;
-		for (const person of [...this.kept.keys()]) this.hide(person);
-	}
-
 	/** The plugin is off, or someone else signs in: nothing more is shown or kept. */
 	close(): void {
-		this.stop();
+		this.closed = true;
+		for (const person of [...this.kept.keys()]) this.hide(person);
 		void this.opening?.then((db) => db?.close());
 	}
+}
 
-	/** Deletes them from this device. */
-	async forget(): Promise<void> {
-		this.stop();
-		const db = await this.opening;
-		if (db) await written(db, (table) => table.clear()).catch(() => undefined); // empty, should the rest fail
-		db?.close();
-		await done(indexedDB.deleteDatabase(this.name)).catch((e: unknown) => console.error('2ofMe: photos were not deleted', e));
-	}
+/** Deletes one storage from this device. It waits for as long as something holds it open. */
+export async function deletePhotos(name: string): Promise<void> {
+	await done(indexedDB.deleteDatabase(name));
 }

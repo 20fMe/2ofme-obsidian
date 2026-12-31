@@ -183,7 +183,7 @@ export class World {
 		if (device) this.app.secrets = device.app.secrets;
 		else storage.clear();
 		if (!device) connections.open.clear();
-		Object.assign(connections, { unreadable: false, undone: false });
+		Object.assign(connections, { unreadable: false, undone: false, stuck: false });
 		Object.assign(globalThis, { open: (url: string) => this.browser.push(url) });
 	}
 

@@ -95,7 +95,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 		const row = new Setting(containerEl)
 			.setName('Create notes')
 			.setDesc(
-				`One per person${plugin.lists ? ', one per company, and Contacts, a list of everyone' : ', and one per company'}. These are new notes. The ones you already have don’t change, unless they have a 2ofMe ID.`,
+				`One per person${plugin.lists ? ', one per company, and Contacts, a list of everyone' : ', and one per company'}. These are new notes. The ones you already have don’t change, unless one in that folder has a person’s 2ofMe ID: what you wrote in it is sent.`,
 			);
 		void this.count(level, row);
 	}

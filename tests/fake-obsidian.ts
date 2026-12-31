@@ -494,8 +494,8 @@ interface Connection {
 	name: string;
 	onversionchange?: () => void;
 }
-/** Those open now: a storage is deleted only once nothing holds it open. `unreadable`: it opens, and can't be read. `undone`: no change is kept. */
-export const connections = { open: new Set<Connection>(), unreadable: false, undone: false };
+/** Those open now: a storage is deleted only once nothing holds it open. `unreadable`: it opens, and can't be read. `undone`: no change is kept. `stuck`: none can be deleted. */
+export const connections = { open: new Set<Connection>(), unreadable: false, undone: false, stuck: false };
 const answers = <T>(result: () => T) => {
 	const request = { result: undefined as T, error: null, onsuccess: () => undefined, onupgradeneeded: () => undefined };
 	setImmediate(() => {
@@ -544,10 +544,11 @@ Object.assign(globalThis, {
 				});
 			}),
 		deleteDatabase: (name: string) => {
-			const request = { result: undefined, error: null, onsuccess: () => undefined };
+			const request = { result: undefined, error: null, onsuccess: () => undefined, onerror: () => undefined };
 			const held = () => [...connections.open].filter((c) => c.name === name);
 			for (const one of held()) one.onversionchange?.();
 			const go = () => {
+				if (connections.stuck) return void request.onerror();
 				if (held().length) return void setImmediate(go);
 				storage.delete(name);
 				request.onsuccess();

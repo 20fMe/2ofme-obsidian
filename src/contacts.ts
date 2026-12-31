@@ -34,7 +34,8 @@ function atTop(words: string, folder: string, change: (filter: string) => string
 	let top = false;
 	for (const [i, line] of lines.entries()) {
 		if (/^[^\s#]/.test(line)) top = line.startsWith('filters:');
-		if (!top || /^\s*#/.test(line) || !whole.test(line)) continue;
+		const at = top ? line.search(whole) : -1;
+		if (at < 0 || /(^|\s)#/.test(line.slice(0, at + 1))) continue; // or only in a comment
 		lines[i] = line.replace(whole, (_all, before: string) => before + change(filter));
 		break;
 	}
@@ -58,13 +59,13 @@ export class Contacts {
 		private readonly data: () => TwoOfMeData,
 	) {}
 
-	get file(): TFile | null {
+	private get file(): TFile | null {
 		const { contacts } = this.data();
 		return contacts ? this.app.vault.getFileByPath(contacts.path) : null;
 	}
 
 	/** Null too when someone put a file of their own in its place. */
-	private async mine(): Promise<TFile | null> {
+	async mine(): Promise<TFile | null> {
 		const { file } = this;
 		return file && ours(await this.app.vault.read(file)) ? file : null;
 	}
@@ -125,7 +126,7 @@ export class Contacts {
 		contacts.folders = [...contacts.folders.filter((f) => f !== people), people]; // the last is the one of now
 		const words = await this.app.vault.read(file);
 		if (pointed(words, from, people) === words) return;
-		await this.app.vault.process(file, (now) => pointed(now, from, people));
+		await this.app.vault.process(file, (now) => (ours(now) ? pointed(now, from, people) : now));
 	}
 
 	/** The person chose another folder for their notes: a list still beside them goes along. */
