@@ -6,7 +6,7 @@ Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyon
 
 ![The Contacts list in Obsidian: each person's photo, name and job, company, email and the day you last talked](docs/images/contacts.png)
 
-> **Status: in development.** It isn't in Obsidian's plugin directory yet, or open to 2ofMe accounts. The steps below say how it will work.
+> **Status: in development.** It isn't in Obsidian's plugin directory yet, so you [install it by hand](#install-it-by-hand). Try it in a new, empty vault first.
 
 ## Is it for me?
 
@@ -25,12 +25,23 @@ Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyon
 
 ## I want to use it
 
-1. In Obsidian, open **Settings → Community plugins**, install **2ofMe** and turn it on.
+1. [Install it by hand](#install-it-by-hand).
 2. In its settings, press **Connect 2ofMe**. Your browser opens: sign in and press **Allow**.
 3. Pick who gets a note, and where the notes go.
 4. Press **Create notes**.
 
 Next: [the user guide](docs/user-guide.md).
+
+### Install it by hand
+
+You need Obsidian 1.11.4 or later.
+
+1. From the newest [release](https://github.com/20fMe/2ofme-obsidian/releases), download `main.js`, `manifest.json` and `styles.css`. No release there yet? [Build it](CONTRIBUTING.md#run-it) instead.
+2. In Obsidian, open **Settings → Community plugins**. If it asks, turn on community plugins.
+3. Next to **Installed plugins**, press the folder icon. In the folder that opens, make one named `2ofme`, and put the three files in it.
+4. Back in Obsidian, press the reload icon beside the folder icon, then turn on **2ofMe**.
+
+To update it, replace the three files with the new ones, then turn 2ofMe off and on.
 
 ## What happens to my notes?
 

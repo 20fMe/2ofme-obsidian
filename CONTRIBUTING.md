@@ -21,7 +21,7 @@ You need [Node.js](https://nodejs.org) 22 or later. Use a test vault, not your r
 
 3. In Obsidian, open **Settings → Community plugins** and turn on **2ofMe**. Reload Obsidian to see a change.
 
-Connecting needs a 2ofMe account that is open to the plugin. Without one, use [the tests](#make-a-change): they need neither an account nor Obsidian.
+Connecting needs a 2ofMe account. Without one, use [the tests](#make-a-change): they need neither an account nor Obsidian.
 
 To use another server, name it when you start: `TWOOFME_SERVER=http://localhost:8000 npm run dev`. A published build always uses 2ofMe's.
 
