@@ -10,13 +10,14 @@ Keep one note per person from [2ofMe](https://get2ofme.com) in your Obsidian vau
 ## What it does in your vault
 
 - It makes two folders, People and Companies, in the folder you pick. It changes no note outside them.
-- In its own notes it writes only its own Properties. An update never changes your text.
+- In its own notes it writes only its own Properties. An update never changes your text, nor a Property you wrote or corrected yourself.
+- A note is known by its `2ofMe ID`. Take that out, or move the note out of the People folder, and it is an ordinary note of yours again.
 - A note you delete, or empty, is deleted in 2ofMe too. More than 10 at once: it asks first.
 - It talks to 2ofMe only. You sign in in your browser, and the sign-in stays on this device, in Obsidian's secret storage.
 
 ## Run it on your computer
 
-You need [Node.js](https://nodejs.org) 20 or later. Use a test vault, not your real one.
+You need [Node.js](https://nodejs.org) 22 or later. Use a test vault, not your real one.
 
 1. Clone this repo into your test vault, at `.obsidian/plugins/2ofme`:
 
@@ -33,13 +34,14 @@ You need [Node.js](https://nodejs.org) 20 or later. Use a test vault, not your r
 
 3. In Obsidian, open **Settings → Community plugins** and turn on **2ofMe**.
 
-`npm run dev` rebuilds each time you save a file. Reload Obsidian to see the change.
+`npm run dev` rebuilds each time you save a file. Reload Obsidian to see the change. To use a 2ofMe of your own, name it when you start: `TWOOFME_SERVER=http://localhost:8000 npm run dev`. A published build always uses 2ofMe's.
 
 ## Make a change
 
 1. Create a branch.
-2. Run `npm run build` and `npm run lint`.
-3. Open a pull request.
+2. Add a test for what you change, in `tests/`. The tests run the plugin in a vault in memory, against a made-up 2ofMe: you need neither Obsidian nor an account.
+3. Run `npm run build`, `npm run lint` and `npm test`.
+4. Open a pull request. The same checks run on it, with a scan of the libraries and one for secrets.
 
 Never commit an API key or anyone's contact details: this repo is public.
 

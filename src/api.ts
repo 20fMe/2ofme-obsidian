@@ -1,9 +1,11 @@
 import { App, requestUrl, RequestUrlResponse } from 'obsidian';
+import { mark } from './state';
 
 /** Where the browser comes back after Allow. 2ofMe gives this plugin's key to no other address. */
 export const CALLBACK = 'obsidian://2ofme';
+/** Set when the plugin is built (esbuild.config.mjs), never read from the vault: it is where what people write goes. */
+declare const SERVER: string;
 const SCOPE = 'obsidian';
-const SECRET = 'twoofme-sign-in';
 const PENDING_MINUTES = 30;
 const OTHER_ACCOUNT = 'The notes in this vault belong to another 2ofMe account. Sign in with that one, or use another vault.';
 
@@ -50,7 +52,11 @@ export class SignedOut extends Error {}
 
 /** 2ofMe can't be reached, or asked to wait. Worth trying again. */
 export class TryLater extends Error {
-	constructor(readonly seconds = 60) {
+	constructor(
+		readonly seconds = 60,
+		/** 2ofMe named the wait: nothing is sent before. */
+		readonly asked = false,
+	) {
 		super('2ofMe did not answer');
 	}
 }
@@ -89,7 +95,8 @@ async function send(
 		throw new TryLater();
 	}
 	if (answer.status === 429 || answer.status >= 500) {
-		throw new TryLater(Number(answer.headers['retry-after']) || 60);
+		const wait = Number(Object.entries(answer.headers).find(([name]) => name.toLowerCase() === 'retry-after')?.[1]);
+		throw new TryLater(wait || 60, wait > 0);
 	}
 	return answer;
 }
@@ -98,24 +105,32 @@ async function send(
 export class TwoOfMeApi {
 	private pending: Pending | null = null;
 	private renewing: Promise<SignIn> | null = null;
+	/** Goes up when a sign-in starts or ends: an answer still on its way for the one before is dropped. */
+	private turn = 0;
 
 	constructor(
 		private readonly app: App,
-		private readonly server: () => string,
 		/** The account the notes in this vault belong to. Empty: none yet. */
 		private readonly account: () => string,
 	) {}
 
 	/** The keys stay in Obsidian's own secret storage, never in the plugin's data.json, which travels with the vault. */
 	private get signIn(): SignIn | null {
-		const kept = this.app.secretStorage.getSecret(SECRET);
+		const account = this.account();
+		const kept = account && this.app.secretStorage.getSecret(this.secret(account));
 		if (!kept) return null;
 		const signIn = JSON.parse(kept) as SignIn;
-		return signIn.server === this.server() ? signIn : null;
+		return signIn.server === SERVER && signIn.account === account ? signIn : null;
 	}
 
 	private set signIn(signIn: SignIn | null) {
-		this.app.secretStorage.setSecret(SECRET, signIn ? JSON.stringify(signIn) : '');
+		const account = signIn?.account ?? this.account();
+		if (account) this.app.secretStorage.setSecret(this.secret(account), signIn ? JSON.stringify(signIn) : '');
+	}
+
+	/** One name for each account: some phones keep one storage for every vault, and two vaults can have two accounts. */
+	private secret(account: string): string {
+		return `twoofme-sign-in-${mark(account)}`;
 	}
 
 	get connected(): boolean {
@@ -125,7 +140,7 @@ export class TwoOfMeApi {
 	/** Registers this copy of the plugin, then gives the address where the person signs in and presses Allow. */
 	async startSignIn(): Promise<string> {
 		const answer = await send(
-			`${this.server()}/register`,
+			`${SERVER}/register`,
 			'POST',
 			{ 'Content-Type': 'application/json' },
 			JSON.stringify({
@@ -151,7 +166,7 @@ export class TwoOfMeApi {
 			code_challenge: base64url(new Uint8Array(digest)),
 			code_challenge_method: 'S256',
 		});
-		return `${this.server()}/authorize?${query.toString()}`;
+		return `${SERVER}/authorize?${query.toString()}`;
 	}
 
 	/** The browser came back: the one-time code is traded for the keys. Gives the account they open. */
@@ -173,14 +188,15 @@ export class TwoOfMeApi {
 			await this.end(signIn);
 			throw new Refused(409, OTHER_ACCOUNT);
 		}
+		this.turn++;
+		this.renewing = null;
 		this.signIn = signIn;
 		return signIn.account;
 	}
 
 	private async keys(client: string, form: Record<string, string>): Promise<SignIn> {
-		const server = this.server();
 		const answer = await send(
-			`${server}/token`,
+			`${SERVER}/token`,
 			'POST',
 			{ 'Content-Type': 'application/x-www-form-urlencoded' },
 			new URLSearchParams({ ...form, client_id: client }).toString(),
@@ -188,7 +204,7 @@ export class TwoOfMeApi {
 		if (answer.status >= 400) throw new SignedOut('2ofMe asked you to sign in again.');
 		const given = answer.json as { access_token: string; refresh_token: string; expires_in: number; account: string };
 		return {
-			server,
+			server: SERVER,
 			account: given.account,
 			client,
 			access: given.access_token,
@@ -199,19 +215,31 @@ export class TwoOfMeApi {
 
 	/** One renewal at a time: a refresh key works once, and two at once would end the sign-in. */
 	private renew(signIn: SignIn): Promise<SignIn> {
-		this.renewing ??= this.keys(signIn.client, { grant_type: 'refresh_token', refresh_token: signIn.refresh })
-			.then((renewed) => (this.signIn = renewed))
+		if (this.renewing) return this.renewing;
+		const { turn } = this;
+		const renewing = this.keys(signIn.client, { grant_type: 'refresh_token', refresh_token: signIn.refresh })
+			.then(async (renewed) => {
+				if (turn !== this.turn) {
+					await this.end(renewed); // disconnected meanwhile: these keys open nothing
+					throw new SignedOut('Connect to 2ofMe first.');
+				}
+				return (this.signIn = renewed);
+			})
 			.catch((e: unknown) => {
-				if (e instanceof SignedOut) this.signIn = null;
+				if (e instanceof SignedOut && turn === this.turn && this.account() === signIn.account) this.signIn = null;
 				throw e;
 			})
-			.finally(() => (this.renewing = null));
-		return this.renewing;
+			.finally(() => {
+				if (this.renewing === renewing) this.renewing = null;
+			});
+		return (this.renewing = renewing);
 	}
 
 	/** Ends the sign-in on 2ofMe too. Offline, the keys still go from this device. */
 	async disconnect(): Promise<void> {
 		const signIn = this.signIn;
+		this.turn++;
+		this.renewing = null;
 		this.signIn = null;
 		if (signIn) await this.end(signIn);
 	}
@@ -233,20 +261,32 @@ export class TwoOfMeApi {
 	private async ask<T>(method: string, path: string, body?: object): Promise<T> {
 		let signIn = this.signIn;
 		if (!signIn) throw new SignedOut('Connect to 2ofMe first.');
+		const { turn } = this;
+		const account = signIn.account;
 		if (this.renewing || signIn.until - Date.now() < 60_000) signIn = await this.renew(signIn);
-		const once = (keys: SignIn) =>
-			send(
+		const once = (keys: SignIn) => {
+			// The keys took a moment, and another account's settings came with the vault: this was for the one before.
+			if (this.account() !== account) throw new SignedOut(OTHER_ACCOUNT);
+			return send(
 				keys.server + path,
 				method,
-				{ Authorization: `Bearer ${keys.access}`, 'X-2ofMe-Account': this.account(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+				{ Authorization: `Bearer ${keys.access}`, 'X-2ofMe-Account': account, ...(body ? { 'Content-Type': 'application/json' } : {}) },
 				body ? JSON.stringify(body) : undefined,
 			);
+		};
 		let answer = await once(signIn);
-		if (answer.status === 401) answer = await once(await this.renew(signIn));
-		if (answer.status === 401) throw new SignedOut('2ofMe asked you to sign in again.');
+		if (answer.status === 401) {
+			const now = this.signIn;
+			if (!now || turn !== this.turn) throw new SignedOut('Connect to 2ofMe first.');
+			// Another request may have renewed them since.
+			answer = await once(now.access === signIn.access ? await this.renew(now) : now);
+		}
+		if (answer.status === 401) {
+			if (turn === this.turn && this.account() === account) this.signIn = null;
+			throw new SignedOut('2ofMe asked you to sign in again.');
+		}
 		if (answer.status === 409) {
-			// Another device's account came with the vault. Nothing was read or saved.
-			await this.disconnect();
+			if (turn === this.turn && this.account() === account) await this.disconnect();
 			throw new SignedOut(OTHER_ACCOUNT);
 		}
 		if (answer.status >= 400) {

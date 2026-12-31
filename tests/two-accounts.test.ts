@@ -1,0 +1,161 @@
+// One account's words and people never reach another's. Two accounts can each have a dana-ortiz.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mark, TwoOfMeData } from '../src/state';
+import { DANA, DANA_NOTE, HOUR, MINUTE, pass, SECOND, settle, World } from './world';
+
+const BLAKE = 'mark-of-blake';
+
+/** Alex's vault, on a device where Blake is signed in too: Blake's settings can arrive at any time. */
+async function alex(): Promise<World> {
+	const w = await new World().start();
+	const signIn = JSON.parse(w.app.secrets.get(`twoofme-sign-in-${mark('mark-of-alex')}`) ?? '') as object;
+	w.app.secrets.set(`twoofme-sign-in-${mark(BLAKE)}`, JSON.stringify({ ...signIn, account: BLAKE, access: 'access-blake', refresh: 'refresh-blake', until: Date.now() + 9 * HOUR }));
+	return w;
+}
+
+function blakes(w: World): Partial<TwoOfMeData> {
+	return { account: BLAKE, peopleNotes: { 'dana-ortiz': { path: DANA_NOTE, wrote: {}, sent: 'what-blake-sent' } } };
+}
+
+/** Holds the first answer that matches, until it is let go. */
+function hold(w: World, what: RegExp): () => void {
+	const real = w.server.answer.bind(w.server);
+	let go = () => {};
+	let held = false;
+	w.server.answer = async (r) => {
+		const said = await real(r);
+		if (!held && what.test(`${r.method} ${r.url}`)) {
+			held = true;
+			await new Promise<void>((done) => (go = done));
+		}
+		return said;
+	};
+	return () => go();
+}
+
+test("Alex's people arrive after Blake's settings: nothing is written", async () => {
+	const w = await alex();
+	w.server.people = [{ ...DANA, role: "What Alex's 2ofMe says" }];
+	const go = hold(w, /GET .*people/);
+	void w.plugin.syncNow();
+	await settle();
+	const { content } = w.file(DANA_NOTE);
+	await w.arrives(blakes(w));
+	w.server.online = false;
+	go();
+	await settle();
+	assert.equal(w.file(DANA_NOTE).content, content);
+});
+
+test("Blake's settings arrive while Alex's people are being written: it stops there", async () => {
+	const w = await alex();
+	w.server.people = Array.from({ length: 5 }, (_, i) => ({ ...DANA, person: `new-${i}`, name: `New ${i}` }));
+	const create = w.app.vault.create.bind(w.app.vault);
+	let made = 0;
+	w.app.vault.create = async (path, content) => {
+		if (++made === 2) {
+			w.server.online = false;
+			await w.arrives(blakes(w));
+		}
+		return create(path, content);
+	};
+	await w.plugin.syncNow();
+	await settle();
+	assert.equal(made, 2);
+});
+
+for (const text of ["Alex's words", '']) {
+	test(`Blake's settings arrive while Alex's note is being read (${text || 'emptied'}): it goes to neither`, async () => {
+		const w = await alex();
+		if (!text) {
+			await w.write(DANA_NOTE, 'Before');
+			await pass(MINUTE);
+		}
+		w.server.requests = [];
+		const read = w.app.vault.read.bind(w.app.vault);
+		let go = () => {};
+		w.app.vault.read = async (file) => {
+			const content = await read(file);
+			await new Promise<void>((done) => (go = done));
+			return content;
+		};
+		await w.write(DANA_NOTE, text);
+		await pass(5 * SECOND);
+		w.app.vault.read = read;
+		await w.arrives(blakes(w));
+		go();
+		await pass(5 * SECOND);
+		assert.deepEqual(w.server.requests.filter((r) => /notes/.test(r.url)), []);
+	});
+}
+
+test("Alex's question about deletes closes when Blake's settings arrive, and deletes nothing of Blake's", async () => {
+	const w = new World();
+	w.server.people = Array.from({ length: 11 }, (_, i) => ({ ...DANA, person: `p-${i}`, name: `P ${i}` }));
+	await w.start();
+	for (const path of w.paths().filter((p) => p.includes('People'))) await w.write(path, 'Hello');
+	await pass(MINUTE);
+	await w.delete('2ofMe/People');
+	await pass(MINUTE);
+	assert.equal(w.windows.length, 1);
+	await w.arrives({ account: BLAKE });
+	w.windows[0]?.contentEl.button('Delete from 2ofMe').click();
+	await settle();
+	assert.equal(w.device.account, 'mark-of-alex');
+	await w.plugin.save();
+	assert.deepEqual(w.device, { account: BLAKE, toSend: [], gone: [], toDelete: [], seen: {} });
+	assert.equal(w.server.notes.size, 11);
+});
+
+test("the answer to Alex's delete changes nothing of Blake's", async () => {
+	const w = await alex();
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	const go = hold(w, /DELETE/);
+	await w.delete(DANA_NOTE);
+	await pass(15 * SECOND);
+	await w.arrives(blakes(w));
+	go();
+	await settle();
+	await w.plugin.save();
+	assert.equal(w.data.peopleNotes['dana-ortiz']?.sent, 'what-blake-sent');
+});
+
+test('two vaults on one phone, with two accounts: one disconnected leaves the other connected', async () => {
+	const a = await new World().start();
+	const b = new World();
+	b.app.secrets = a.app.secrets;
+	b.server.account = BLAKE;
+	await b.start();
+	assert.equal(a.plugin.api.connected, true);
+	await b.plugin.disconnect();
+	assert.equal(b.plugin.api.connected, false);
+	assert.equal(a.plugin.api.connected, true);
+});
+
+test('a first import stopped halfway still belongs to its account', async () => {
+	const w = await new World().open();
+	await w.signIn();
+	const create = w.app.vault.create.bind(w.app.vault);
+	w.app.vault.create = async (path, content) => {
+		const file = await create(path, content);
+		w.plugin.save = () => Promise.resolve(); // the computer goes off here
+		return file;
+	};
+	await w.plugin.makeNotes();
+	await w.close();
+	w.app.vault.create = create;
+	await w.open();
+	await w.plugin.disconnect();
+	assert.equal(w.data.account, 'mark-of-alex');
+});
+
+test('a first download that fails leaves the vault free for another account', async () => {
+	const w = await new World().open();
+	await w.signIn();
+	w.server.online = false;
+	await w.plugin.makeNotes();
+	await w.plugin.disconnect();
+	assert.equal(w.data.account, '');
+});

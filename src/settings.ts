@@ -46,7 +46,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 
 		if (!plugin.api.connected) {
 			new Setting(containerEl)
-				.setName('Connect to 2ofMe')
+				.setName(plugin.signedOut ? 'Sign in to 2ofMe again' : 'Connect to 2ofMe')
 				.setDesc(
 					'See who someone is at the top of their note. What you write in it goes to 2ofMe, and makes their brief better. Company notes and all your other notes stay in Obsidian.',
 				)
@@ -83,7 +83,11 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 		if (data.madeFor === data.strength) {
 			new Setting(containerEl)
 				.setName('Sync now')
-				.setDesc('Your notes are updated when Obsidian opens, then every hour.')
+				.setDesc(
+					plugin.waiting
+						? `${plugin.waiting === 1 ? '1 note hasn’t' : `${plugin.waiting} notes haven’t`} gone to 2ofMe yet. It tries again by itself.`
+						: 'Your notes are updated when Obsidian opens, then every hour.',
+				)
 				.addButton((b) => b.setButtonText('Sync now').onClick(() => void plugin.syncNow()));
 			void this.count(level);
 			return;
