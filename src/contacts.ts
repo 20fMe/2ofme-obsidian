@@ -1,10 +1,11 @@
 import { App, normalizePath, parseYaml, stringifyYaml, TFile } from 'obsidian';
 import { peopleFolder } from './notes';
-import { add, TwoOfMeData } from './state';
+import { TwoOfMeData } from './state';
 
 /** The view a base names to be shown our way. It is written in people's files: it never changes. */
 export const CONTACTS_VIEW = '2ofme-contacts';
 
+const MADE = '2ofMe';
 const shows = (folder: string) => `file.inFolder(${JSON.stringify(folder)})`;
 
 function read(yaml: string): unknown {
@@ -15,25 +16,37 @@ function read(yaml: string): unknown {
 	}
 }
 
-/** One of its views is ours. */
+/** One of its views was made here: a list someone makes with our look doesn't say so. */
 function ours(words: string): boolean {
 	const views = (read(words) as { views?: unknown } | null)?.views;
-	return Array.isArray(views) && views.some((v: { type?: unknown } | null) => v?.type === CONTACTS_VIEW);
+	return Array.isArray(views) && views.some((v: { type?: unknown; createdBy?: unknown } | null) => v?.type === CONTACTS_VIEW && v.createdBy === MADE);
 }
 
-/** The same file, with the first filter at its top that names one of the folders `from` naming `to`. Nothing else changes. */
-function pointed(words: string, from: string[], to: string): string {
-	const wanted = from.map(shows);
+const literally = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const quoted = (words: string) => `'${words.replace(/'/g, "''")}'`;
+
+/** The same file, with the first filter at its top that shows `folder` changed by `change`. Nothing else changes. */
+function atTop(words: string, folder: string, change: (filter: string) => string): string {
+	const filter = shows(folder);
+	const written = [JSON.stringify(filter), quoted(filter), filter].map(literally).join('|');
+	const whole = new RegExp(`(^|[\\s,[:{])(?:${written})(?=\\s*(?:$|[,\\]}]|\\s#))`);
 	const lines = words.split('\n');
 	let top = false;
 	for (const [i, line] of lines.entries()) {
-		if (/^\S/.test(line)) top = line.startsWith('filters:');
-		const [, before, filter] = (top && /^(\s+- )(.*)$/.exec(line)) || [];
-		if (before === undefined || !wanted.includes(read(filter ?? '') as string)) continue;
-		lines[i] = before + stringifyYaml(shows(to)).trim();
+		if (/^[^\s#]/.test(line)) top = line.startsWith('filters:');
+		if (!top || /^\s*#/.test(line) || !whole.test(line)) continue;
+		lines[i] = line.replace(whole, (_all, before: string) => before + change(filter));
 		break;
 	}
 	return lines.join('\n');
+}
+
+const names = (words: string, folder: string) => atTop(words, folder, () => '') !== words;
+
+/** The list showing `to` in place of the last of the folders `from` it shows. */
+function pointed(words: string, from: string[], to: string): string {
+	const old = names(words, to) ? undefined : [...from].reverse().find((folder) => names(words, folder));
+	return old === undefined ? words : atTop(words, old, () => quoted(shows(to)));
 }
 
 /** Contacts, the list of everyone who has a note: a base, Obsidian's own kind of list, that opens in our view. */
@@ -67,7 +80,7 @@ export class Contacts {
 			const words = there instanceof TFile ? await this.app.vault.read(there) : '';
 			if (this.data() !== data) return;
 			// Ours, from before the plugin was uninstalled. One that shows another folder is someone's own.
-			const known = ours(words) && pointed(words, [people], '') !== words;
+			const known = ours(words) && names(words, people);
 			if (there && !known) continue;
 			if (!there) await this.app.vault.create(path, this.words(people));
 			data.contacts = { path, folders: [people] };
@@ -83,6 +96,7 @@ export class Contacts {
 				{
 					type: CONTACTS_VIEW,
 					name: 'Contacts',
+					createdBy: MADE,
 					order: ['file.name', 'Company', 'Email', 'Last talked'],
 					sort: [{ property: 'Last talked', direction: 'DESC' }],
 				},
@@ -108,7 +122,7 @@ export class Contacts {
 		const people = peopleFolder(data);
 		// One that is still there may be what the person wants to see.
 		const from = contacts.folders.filter((f) => f !== people && (moved || !this.app.vault.getAbstractFileByPath(f)));
-		add(contacts.folders, people);
+		contacts.folders = [...contacts.folders.filter((f) => f !== people), people]; // the last is the one of now
 		const words = await this.app.vault.read(file);
 		if (pointed(words, from, people) === words) return;
 		await this.app.vault.process(file, (now) => pointed(now, from, people));

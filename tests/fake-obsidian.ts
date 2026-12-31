@@ -490,6 +490,12 @@ export const Keymap = { isModEvent: () => false };
 
 /** The device's own storage, by name then by person. Only what the plugin asks of it. */
 export const storage = new Map<string, Map<string, unknown>>();
+interface Connection {
+	name: string;
+	onversionchange?: () => void;
+}
+/** Those open now: a storage is deleted only once nothing holds it open. `unreadable`: it opens, and can't be read. `undone`: no change is kept. */
+export const connections = { open: new Set<Connection>(), unreadable: false, undone: false };
 const answers = <T>(result: () => T) => {
 	const request = { result: undefined as T, error: null, onsuccess: () => undefined, onupgradeneeded: () => undefined };
 	setImmediate(() => {
@@ -506,13 +512,49 @@ Object.assign(globalThis, {
 				const rows = storage.get(name) ?? new Map<string, unknown>();
 				storage.set(name, rows);
 				const table = {
-					getAll: () => answers(() => [...rows.values()]),
-					put: (row: { person: string }) => answers(() => void rows.set(row.person, row)),
-					delete: (person: string) => answers(() => void rows.delete(person)),
+					getAll: () => {
+						if (connections.unreadable) throw new Error('The storage is damaged');
+						return answers(() => [...rows.values()]);
+					},
+					getAllKeys: () => answers(() => [...rows.keys()]),
 				};
-				return { createObjectStore: () => undefined, transaction: () => ({ objectStore: () => table }), close: () => undefined };
+				/** Its changes are made together, or not at all. */
+				const change = () => {
+					const waiting: (() => void)[] = [];
+					const made = { oncomplete: () => undefined, onabort: () => undefined, error: null, objectStore: () => changes };
+					const changes = {
+						...table,
+						put: (row: { person: string }) => void waiting.push(() => rows.set(row.person, row)),
+						delete: (person: string) => void waiting.push(() => rows.delete(person)),
+						clear: () => void waiting.push(() => rows.clear()),
+					};
+					setImmediate(() => {
+						if (connections.undone) return made.onabort();
+						for (const one of waiting) one();
+						made.oncomplete();
+					});
+					return made;
+				};
+				const db: Connection = { name };
+				connections.open.add(db);
+				return Object.assign(db, {
+					createObjectStore: () => undefined,
+					transaction: (_name: string, how?: string) => (how ? change() : { objectStore: () => table }),
+					close: () => void connections.open.delete(db),
+				});
 			}),
-		deleteDatabase: (name: string) => answers(() => void storage.delete(name)),
+		deleteDatabase: (name: string) => {
+			const request = { result: undefined, error: null, onsuccess: () => undefined };
+			const held = () => [...connections.open].filter((c) => c.name === name);
+			for (const one of held()) one.onversionchange?.();
+			const go = () => {
+				if (held().length) return void setImmediate(go);
+				storage.delete(name);
+				request.onsuccess();
+			};
+			setImmediate(go);
+			return request;
+		},
 	},
 });
 

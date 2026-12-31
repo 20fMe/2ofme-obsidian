@@ -6,7 +6,7 @@ import type { App as RealApp, PluginManifest } from 'obsidian';
 import type { Company, Person } from '../src/api';
 import TwoOfMePlugin from '../src/main';
 import type { ThisDevice, TwoOfMeData } from '../src/state';
-import { App, BasesView, DateValue, Modal, network, Notice, NullValue, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, storage, TextValue, TFile } from './fake-obsidian';
+import { App, BasesView, connections, DateValue, Modal, network, Notice, NullValue, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, storage, TextValue, TFile } from './fake-obsidian';
 
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
@@ -182,6 +182,8 @@ export class World {
 		Plugin.bases = true;
 		if (device) this.app.secrets = device.app.secrets;
 		else storage.clear();
+		if (!device) connections.open.clear();
+		Object.assign(connections, { unreadable: false, undone: false });
 		Object.assign(globalThis, { open: (url: string) => this.browser.push(url) });
 	}
 

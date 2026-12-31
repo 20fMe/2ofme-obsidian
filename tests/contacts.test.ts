@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { day, initials } from '../src/contacts-view';
-import { Plugin, storage } from './fake-obsidian';
+import { Photos } from '../src/photos';
+import { connections, Plugin, storage } from './fake-obsidian';
 import { ACME, crowd, DANA, DANA_NOTE, HOUR, pass, person, said, settle, World } from './world';
 
 const LIST = '2ofMe/Contacts.base';
@@ -25,6 +26,7 @@ test('Create notes also makes Contacts, a list of the People folder, last talked
 			{
 				type: '2ofme-contacts',
 				name: 'Contacts',
+				createdBy: '2ofMe',
 				order: ['file.name', 'Company', 'Email', 'Last talked'],
 				sort: [{ property: 'Last talked', direction: 'DESC' }],
 			},
@@ -355,6 +357,147 @@ test('another account’s settings arrive while photos are on their way, and wit
 	assert.equal(w.photos['dana-ortiz'], kept['dana-ortiz']);
 	assert.equal((await faces())['Dana Ortiz'], 'DO');
 	assert.equal((await w.list().faces())['Dana Ortiz'], 'DO');
+});
+
+test('Disconnect deletes the photos even when they can’t be read, or another window holds them open', async () => {
+	const w = await withPhotos();
+	const name = w.device.photos;
+	await w.close();
+	connections.unreadable = true;
+	await w.open();
+	connections.unreadable = false;
+	assert.equal([...connections.open].filter((c) => c.name === name).length, 0, 'left open after it could not be read');
+	const other = new Photos(name, () => undefined);
+	await other.load();
+	assert.equal([...connections.open].filter((c) => c.name === name).length, 1);
+	await w.plugin.disconnect();
+	await settle();
+	assert.equal(storage.has(name), false);
+	other.close();
+});
+
+test('a copied vault on the same computer: its copy shows initials, and the first keeps its photos', async () => {
+	const a = await withPhotos();
+	const { photos } = a;
+	await a.close();
+	const b = new World(a);
+	b.server = a.server;
+	b.app.dataJson = a.app.dataJson;
+	await b.app.vault.createFolder('2ofMe');
+	await b.app.vault.createFolder('2ofMe/People');
+	await b.app.vault.create(DANA_NOTE, a.file(DANA_NOTE).content);
+	await b.open();
+	assert.deepEqual(await b.list().faces(), { 'Dana Ortiz': 'DO' });
+	await b.plugin.disconnect();
+	await b.close();
+	assert.deepEqual(a.photos, photos);
+	await a.open();
+	assert.equal((await a.list().faces())['Dana Ortiz'], 'dana 7');
+});
+
+test('Blake’s settings arrive while photos of Alex are on their way, and Blake signs in: only photos of Blake, also after a restart', async () => {
+	const w = await withPhotos();
+	const alexes = w.device.photos;
+	w.server.people = [{ ...DANA, photo: 9 }];
+	w.server.photos.set('dana-ortiz', 'the new Dana of Alex');
+	const go = holdPhotos(w);
+	await w.plugin.sync();
+	await settle();
+	await w.arrives({ account: 'mark-of-blake', peopleNotes: { 'dana-ortiz': { path: DANA_NOTE, wrote: {} } } });
+	w.server.account = 'mark-of-blake';
+	await w.signIn();
+	go();
+	await settle();
+	w.server.photos.set('dana-ortiz', 'the Dana of Blake');
+	await w.sync();
+	const dana = async () => (await w.list().faces())['Dana Ortiz'];
+	assert.notEqual(await dana(), 'dana 7');
+	w.server.people = [{ ...DANA, photo: 10 }];
+	await w.sync();
+	assert.equal(await dana(), 'the Dana of Blake');
+	assert.equal(storage.has(alexes), false);
+	await w.close();
+	await w.open();
+	assert.equal(await dana(), 'the Dana of Blake');
+});
+
+test('a note deleted, and a private one made in its place: it never gets the photo', async () => {
+	const w = await withPhotos();
+	await w.delete(DANA_NOTE);
+	await w.app.vault.create(DANA_NOTE, 'A private note');
+	assert.equal((await w.list().faces())['Dana Ortiz'], 'DO');
+	await w.sync();
+	assert.equal((await w.list().faces())['Dana Ortiz'], 'DO');
+});
+
+test('a photo the device could not delete is deleted at the next sync', async () => {
+	const w = await withPhotos();
+	connections.undone = true;
+	w.server.people = [person('lena-berg')];
+	await w.sync();
+	assert.equal(Object.keys(w.photos).length, 2);
+	connections.undone = false;
+	await w.sync();
+	assert.deepEqual(w.photos, {});
+});
+
+test('settings of the same account arrive while photos go: they all go', async () => {
+	const w = await withPhotos();
+	const { data } = w;
+	const real = w.server.answer.bind(w.server);
+	w.server.people = [person('lena-berg')];
+	let sent = false;
+	w.server.answer = async (r) => {
+		const answer = await real(r);
+		if (!sent && r.url.includes('/companies')) {
+			sent = true;
+			setImmediate(() => void w.arrives(data));
+		}
+		return answer;
+	};
+	await w.sync();
+	await settle();
+	assert.deepEqual(w.photos, {});
+});
+
+test('only the list made here is moved: not one of the same look put in its place, nor one there before', async () => {
+	const own = 'filters:\n  and:\n    - file.inFolder("2ofMe/People")\nviews:\n  - type: 2ofme-contacts\n    name: Mine\n';
+	const put = await new World().start();
+	await put.delete(LIST);
+	await put.app.vault.create(LIST, own);
+	await put.app.vault.createFolder('Work');
+	await put.plugin.contacts.move('2ofMe', 'Work');
+	assert.equal(put.file(LIST).content, own);
+	const before = new World();
+	await before.app.vault.createFolder('2ofMe');
+	await before.app.vault.create(LIST, own);
+	await before.start();
+	await before.app.vault.createFolder('Work');
+	await before.plugin.contacts.move('2ofMe', 'Work');
+	assert.equal(before.file(LIST).content, own);
+});
+
+test('the person’s own filter on a folder of before stays, and only the folder of now is followed', async () => {
+	const w = await new World().start();
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
+	await settle();
+	await w.app.vault.modify(w.file(LIST), w.file(LIST).content.replace('  and:\n', '  and:\n    - file.inFolder("2ofMe/People")\n'));
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/Friends')!, '2ofMe/Clients');
+	await w.sync();
+	const { and } = (parse(w.file(LIST).content) as { filters: { and: string[] } }).filters;
+	assert.deepEqual(and, ['file.inFolder("2ofMe/People")', 'file.inFolder("2ofMe/Clients")', 'file.ext == "md"']);
+});
+
+test('the list written another way in YAML follows too, and a comment stays', async () => {
+	for (const filters of ['filters: {and: [\'file.inFolder("2ofMe/People")\', \'file.ext == "md"\']} # mine', 'filters:\n  and:\n    # file.inFolder("2ofMe/People")\n    - file.inFolder("2ofMe/People") # mine']) {
+		const w = await new World().start();
+		const { content } = w.file(LIST);
+		await w.app.vault.modify(w.file(LIST), `${filters}\n${content.slice(content.indexOf('properties:'))}`);
+		await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, "2ofMe/Sam's, all");
+		await settle();
+		assert.equal(shown(w), `file.inFolder("2ofMe/Sam's, all")`);
+		assert.ok(w.file(LIST).content.includes(' # mine'));
+	}
 });
 
 test('only a real day is written as one, and a photo changes no row', async () => {

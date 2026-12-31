@@ -17,6 +17,16 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
 	});
 }
 
+/** One change, once it is really written: a request can succeed and its change still be undone. */
+function written(db: IDBDatabase, work: (table: IDBObjectStore) => void): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const change = db.transaction(TABLE, 'readwrite');
+		change.oncomplete = () => resolve();
+		change.onabort = () => reject(change.error ?? new Error('The storage did not keep it'));
+		work(change.objectStore(TABLE));
+	});
+}
+
 /** People's photos. They stay on this device, in the app's own storage: never in the vault, so never synced. */
 export class Photos {
 	private readonly kept = new Map<string, { version: number; url: string }>();
@@ -55,8 +65,7 @@ export class Photos {
 			db.close();
 			throw e;
 		}
-		if (this.closed) db.close();
-		else this.changed();
+		if (!this.closed) this.changed();
 		return db;
 	}
 
@@ -78,21 +87,24 @@ export class Photos {
 		const db = await this.load();
 		const on = () => !this.closed && turn === this.turn && still();
 		if (!on()) return;
-		const keep = async (work: (table: IDBObjectStore) => IDBRequest) => {
+		const keep = async (work: (table: IDBObjectStore) => void) => {
 			try {
-				if (db) await done(work(db.transaction(TABLE, 'readwrite').objectStore(TABLE)));
+				if (db) await written(db, work);
 			} catch (e) {
-				console.error('2ofMe: a photo was not kept', e); // no room left: it is downloaded again next time
+				console.error('2ofMe: the photos kept did not change', e); // no room left, say: it is tried again next time
 			}
 		};
 		const wanted = new Map(people.filter((p) => p.photo).map((p) => [p.person, p.photo as number]));
-		const drop = (person: string) => {
-			this.hide(person);
-			return keep((table) => table.delete(person));
+		const drop = (people: string[]) => {
+			for (const person of people) this.hide(person);
+			return keep((table) => people.forEach((person) => table.delete(person)));
 		};
-		for (const person of [...this.kept.keys()]) {
-			if (wanted.has(person)) continue;
-			await drop(person);
+		// Those on the device, and not only those shown: one that could not be deleted before is tried again.
+		const here = db ? await done(db.transaction(TABLE).objectStore(TABLE).getAllKeys()).catch(() => []) : [];
+		if (!on()) return;
+		const old = [...new Set([...(here as string[]), ...this.kept.keys()])].filter((person) => !wanted.has(person));
+		if (old.length) {
+			await drop(old);
 			if (!on()) return;
 		}
 		const missing = [...wanted].filter(([person, version]) => this.kept.get(person)?.version !== version);
@@ -104,12 +116,12 @@ export class Photos {
 					const photo = { person, version, image: await download(person) };
 					if (!on()) return;
 					this.show(photo);
-					await keep((table) => table.put(photo));
+					await keep((table) => void table.put(photo));
 					this.changed();
 				} catch (e) {
 					// No connection, or 2ofMe asked to wait: the next sync goes on. One photo refused stops no other.
 					if (e instanceof TryLater || e instanceof SignedOut) stop = true;
-					else if (e instanceof Refused && e.status === 404 && on()) await drop(person); // taken away, or private since
+					else if (e instanceof Refused && e.status === 404 && on()) await drop([person]); // taken away, or private since
 				}
 			}
 		};
@@ -117,17 +129,23 @@ export class Photos {
 		if (on()) this.changed();
 	}
 
-	/** The plugin is off, or someone else signs in: nothing more is shown or kept. */
-	close(): void {
+	private stop(): void {
 		this.closed = true;
 		for (const person of [...this.kept.keys()]) this.hide(person);
+	}
+
+	/** The plugin is off, or someone else signs in: nothing more is shown or kept. */
+	close(): void {
+		this.stop();
 		void this.opening?.then((db) => db?.close());
 	}
 
 	/** Deletes them from this device. */
 	async forget(): Promise<void> {
-		this.close();
-		await this.opening;
+		this.stop();
+		const db = await this.opening;
+		if (db) await written(db, (table) => table.clear()).catch(() => undefined); // empty, should the rest fail
+		db?.close();
 		await done(indexedDB.deleteDatabase(this.name)).catch((e: unknown) => console.error('2ofMe: photos were not deleted', e));
 	}
 }

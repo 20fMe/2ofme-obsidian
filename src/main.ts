@@ -3,7 +3,7 @@ import { Refused, SignedOut, TryLater, TwoOfMeApi } from './api';
 import { Contacts, CONTACTS_VIEW } from './contacts';
 import { ContactsView } from './contacts-view';
 import { addLogo, LOGO } from './icon';
-import { Changed, companiesFolder, inside, Notes, peopleFolder } from './notes';
+import { Changed, companiesFolder, ID, inside, Notes, peopleFolder } from './notes';
 import { Photos } from './photos';
 import { TwoOfMeSettingTab } from './settings';
 import { add, DEFAULT_DATA, loadDevice, newDevice, Gone, NoteState, saveDevice, TextState, ThisDevice, TwoOfMeData, UNSURE } from './state';
@@ -369,7 +369,7 @@ export default class TwoOfMePlugin extends Plugin {
 			if (this.lists && data.begun) await this.contacts.make(again).catch((e: unknown) => console.error('2ofMe: the list was not made', e));
 			if (this.data !== data) throw new Changed();
 			// After the notes, and nothing waits for them.
-			void this.photos.update(this.contacts.file ? people : [], (id) => this.api.photo(id), () => this.data === data && this.mine);
+			void this.photos.update(this.contacts.file ? people : [], (id) => this.api.photo(id), () => this.data.account === data.account && this.mine);
 			for (const p of people) {
 				const text = device.texts[p.person];
 				if (!text?.unknown) continue;
@@ -762,13 +762,15 @@ export default class TwoOfMePlugin extends Plugin {
 		this.drawSoon();
 	}
 
-	/** The photo of the person whose note is at a path. */
+	/** The photo of the person whose note is at a path, when that note still says so. */
 	private photoOf(): (path: string) => string | undefined {
 		const people = new Map<string, string>();
 		if (this.mine) for (const [id, note] of Object.entries(this.data.peopleNotes)) people.set(note.path, id);
 		return (path) => {
 			const id = people.get(path);
-			return id === undefined ? undefined : this.photos.url(id);
+			const file = this.app.vault.getFileByPath(path);
+			const says: unknown = file && this.app.metadataCache.getFileCache(file)?.frontmatter?.[ID];
+			return id !== undefined && says === id ? this.photos.url(id) : undefined;
 		};
 	}
 

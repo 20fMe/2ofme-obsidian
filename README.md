@@ -21,7 +21,7 @@ Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyon
 
 ![Fieldstone's note in Obsidian: its website, industry and size, and the two people you know there](docs/images/company.png)
 
-**Not yet, if** you don't have a 2ofMe account: the plugin does nothing without one. It also makes new notes, and doesn't fill in the ones you already have about people.
+**Not yet, if** you don't have a 2ofMe account: the plugin does nothing without one. It also makes new notes, and doesn't fill in the ones you already have about people, unless a note has a `2ofMe ID` from an earlier setup.
 
 ## I want to use it
 
@@ -38,6 +38,7 @@ Next: [the user guide](docs/user-guide.md).
 - **Kept as you wrote it:** an update never changes your text.
 - **Deleted in both places:** delete a person's note in Obsidian, and 2ofMe deletes what you wrote in it.
 - **Where it connects:** only to 2ofMe, to read your people and their photos, and save your notes.
+- **Counted:** how often the plugin reads your people, and saves or deletes notes.
 
 More: [what is sent, and what deleting does](docs/user-guide.md#what-goes-to-2ofme), and [2ofMe's privacy policy](https://get2ofme.com/privacy).
 
