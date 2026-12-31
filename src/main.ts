@@ -35,7 +35,11 @@ export default class TwoOfMePlugin extends Plugin {
 	async onload() {
 		addLogo();
 		await this.load_();
-		this.api = new TwoOfMeApi(this.app, () => this.data.server);
+		this.api = new TwoOfMeApi(
+			this.app,
+			() => this.data.server,
+			() => this.data.account,
+		);
 		this.notes = new Notes(this.app, () => this.data);
 		this.status = this.addStatusBarItem();
 		this.registerDomEvent(this.status, 'click', () => {
@@ -92,7 +96,8 @@ export default class TwoOfMePlugin extends Plugin {
 
 	private async connected(params: Record<string, string>): Promise<void> {
 		try {
-			await this.api.finishSignIn(params);
+			this.data.account = await this.api.finishSignIn(params);
+			await this.save();
 			new Notice('Connected to 2ofMe.');
 			void this.sync();
 		} catch (e) {
@@ -104,6 +109,8 @@ export default class TwoOfMePlugin extends Plugin {
 
 	async disconnect(): Promise<void> {
 		await this.api.disconnect();
+		if (this.data.madeFor === 0) this.data.account = ''; // no note was made yet: any account can connect
+		await this.save();
 		this.settingTab.refresh();
 		this.showStatus();
 	}
@@ -142,7 +149,7 @@ export default class TwoOfMePlugin extends Plugin {
 		let error: string | null = null;
 		this.syncing = this.syncOnce(again).catch((e: unknown) => {
 			if (!(e instanceof SignedOut || e instanceof TryLater)) console.error('2ofMe: the sync stopped', e);
-			error = e instanceof SignedOut ? 'Sign in to 2ofMe again.' : e instanceof TryLater ? "2ofMe can't be reached. It tries again by itself." : 'The sync stopped before the end.';
+			error = e instanceof SignedOut ? e.message : e instanceof TryLater ? "2ofMe can't be reached. It tries again by itself." : 'The sync stopped before the end.';
 		});
 		await this.syncing;
 		this.syncing = null;

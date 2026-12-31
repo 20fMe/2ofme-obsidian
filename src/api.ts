@@ -5,6 +5,7 @@ export const CALLBACK = 'obsidian://2ofme';
 const SCOPE = 'obsidian';
 const SECRET = 'twoofme-sign-in';
 const PENDING_MINUTES = 30;
+const OTHER_ACCOUNT = 'The notes in this vault belong to another 2ofMe account. Sign in with that one, or use another vault.';
 
 export interface Person {
 	person: string;
@@ -28,6 +29,8 @@ export interface Company {
 
 interface SignIn {
 	server: string;
+	/** Whose it is: a mark 2ofMe gives each account, never its name. */
+	account: string;
 	client: string;
 	access: string;
 	refresh: string;
@@ -99,6 +102,8 @@ export class TwoOfMeApi {
 	constructor(
 		private readonly app: App,
 		private readonly server: () => string,
+		/** The account the notes in this vault belong to. Empty: none yet. */
+		private readonly account: () => string,
 	) {}
 
 	/** The keys stay in Obsidian's own secret storage, never in the plugin's data.json, which travels with the vault. */
@@ -149,20 +154,27 @@ export class TwoOfMeApi {
 		return `${this.server()}/authorize?${query.toString()}`;
 	}
 
-	/** The browser came back: the one-time code is traded for the keys. */
-	async finishSignIn(params: Record<string, string>): Promise<void> {
+	/** The browser came back: the one-time code is traded for the keys. Gives the account they open. */
+	async finishSignIn(params: Record<string, string>): Promise<string> {
 		const pending = this.pending;
 		if (!pending || params.state !== pending.state || Date.now() - pending.at > PENDING_MINUTES * 60_000) {
 			throw new Refused(400, 'This sign-in was not started here, or took too long. Press Connect again.');
 		}
 		this.pending = null;
 		if (!params.code) throw new Refused(400, 'Nothing was connected.');
-		this.signIn = await this.keys(pending.client, {
+		const signIn = await this.keys(pending.client, {
 			grant_type: 'authorization_code',
 			code: params.code,
 			code_verifier: pending.verifier,
 			redirect_uri: CALLBACK,
 		});
+		const whose = this.account();
+		if (whose && whose !== signIn.account) {
+			await this.end(signIn);
+			throw new Refused(409, OTHER_ACCOUNT);
+		}
+		this.signIn = signIn;
+		return signIn.account;
 	}
 
 	private async keys(client: string, form: Record<string, string>): Promise<SignIn> {
@@ -174,9 +186,10 @@ export class TwoOfMeApi {
 			new URLSearchParams({ ...form, client_id: client }).toString(),
 		);
 		if (answer.status >= 400) throw new SignedOut('2ofMe asked you to sign in again.');
-		const given = answer.json as { access_token: string; refresh_token: string; expires_in: number };
+		const given = answer.json as { access_token: string; refresh_token: string; expires_in: number; account: string };
 		return {
 			server,
+			account: given.account,
 			client,
 			access: given.access_token,
 			refresh: given.refresh_token,
@@ -200,7 +213,10 @@ export class TwoOfMeApi {
 	async disconnect(): Promise<void> {
 		const signIn = this.signIn;
 		this.signIn = null;
-		if (!signIn) return;
+		if (signIn) await this.end(signIn);
+	}
+
+	private async end(signIn: SignIn): Promise<void> {
 		try {
 			await send(
 				`${signIn.server}/revoke`,
@@ -222,12 +238,17 @@ export class TwoOfMeApi {
 			send(
 				keys.server + path,
 				method,
-				{ Authorization: `Bearer ${keys.access}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+				{ Authorization: `Bearer ${keys.access}`, 'X-2ofMe-Account': this.account(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
 				body ? JSON.stringify(body) : undefined,
 			);
 		let answer = await once(signIn);
 		if (answer.status === 401) answer = await once(await this.renew(signIn));
 		if (answer.status === 401) throw new SignedOut('2ofMe asked you to sign in again.');
+		if (answer.status === 409) {
+			// Another device's account came with the vault. Nothing was read or saved.
+			await this.disconnect();
+			throw new SignedOut(OTHER_ACCOUNT);
+		}
 		if (answer.status >= 400) {
 			const said = answer.json as { error?: string };
 			throw new Refused(answer.status, said.error ?? `2ofMe answered ${answer.status}.`);

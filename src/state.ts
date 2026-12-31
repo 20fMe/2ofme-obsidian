@@ -15,6 +15,8 @@ export interface NoteState {
 
 export interface TwoOfMeData {
 	server: string;
+	/** The 2ofMe account these notes belong to, by a mark it gives. Two accounts can each have a Dana Ortiz. */
+	account: string;
 	folder: string;
 	people: string;
 	companies: string;
@@ -31,6 +33,7 @@ export interface TwoOfMeData {
 
 export const DEFAULT_DATA: TwoOfMeData = {
 	server: 'https://app.get2ofme.com',
+	account: '',
 	folder: '2ofMe',
 	people: 'People',
 	companies: 'Companies',
