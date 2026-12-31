@@ -10,6 +10,9 @@ if you want to view the source, please visit the github repository of this plugi
 
 const prod = process.argv[2] === 'production';
 
+// Where the plugin signs in and sends notes. Only a build made to develop it can name another one.
+const server = (!prod && process.env.TWOOFME_SERVER) || 'https://app.get2ofme.com';
+
 const context = await esbuild.context({
 	banner: {
 		js: banner,
@@ -37,6 +40,7 @@ const context = await esbuild.context({
 	logLevel: 'info',
 	sourcemap: prod ? false : 'inline',
 	treeShaking: true,
+	define: { SERVER: JSON.stringify(server) },
 	outfile: 'main.js',
 	minify: prod,
 });

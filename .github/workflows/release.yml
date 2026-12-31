@@ -1,50 +1,62 @@
-name: Release Obsidian plugin
-
+# A tag that is the version (0.1.0, without a v) makes a draft release. Someone publishes it by hand.
+name: Release
 on:
     push:
-        tags:
-            - '*'
-
+        tags: ['*']
+permissions: {}
 jobs:
+    # Runs the libraries, so it can change nothing on GitHub.
     build:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version: 24
+                  package-manager-cache: false # what is published is built from nothing kept
+            - run: npm ci --ignore-scripts
+            - run: npm run lint
+            - run: npm run build
+            - run: sha256sum main.js manifest.json styles.css > built.txt
+            - run: npm test # it reads the main.js just built
+              env:
+                  RELEASE_TAG: ${{ github.ref_name }}
+            - run: sha256sum --check built.txt
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+              with:
+                  name: plugin
+                  path: |
+                      main.js
+                      manifest.json
+                      styles.css
+                  if-no-files-found: error
+
+    # Can publish, so it runs nothing of ours: no checkout, no library.
+    release:
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
         permissions:
             contents: write
             id-token: write
             attestations: write
         steps:
-            - uses: actions/checkout@v6
-
-            - name: Use Node.js
-              uses: actions/setup-node@v6
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
               with:
-                  node-version: 24
-                  cache: 'npm'
-
-            - name: Build plugin
-              run: |
-                  npm ci
-                  npm run build
-
-            - name: Check for optional styles
-              id: styles
-              run: |
-                  [ -f styles.css ] && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
-
-            - name: Attest build provenance
-              uses: actions/attest@v4
+                  name: plugin
+            - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
               with:
                   subject-path: |
                       main.js
-                      ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
-
-            - name: Create release
+                      manifest.json
+                      styles.css
+            - name: Make the draft release
               env:
-                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              run: |
-                  tag="${GITHUB_REF#refs/tags/}"
-
-                  gh release create "$tag" \
-                    --title="$tag" \
-                    --draft \
-                    main.js manifest.json ${{ steps.styles.outputs.exists == 'true' && 'styles.css' || '' }}
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ github.ref_name }}
+              run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --draft main.js manifest.json styles.css

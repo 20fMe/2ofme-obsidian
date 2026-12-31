@@ -33,6 +33,12 @@ npm run dev
 npm run build
 ```
 
+## Tests
+
+- Run `npm test`. `tests/world.ts` is a made-up vault and a made-up 2ofMe with the real plugin between them; `tests/fake-obsidian.ts` stands in for Obsidian.
+- A change to what is written, sent or deleted needs a test that fails without it. Losing someone's writing is the worst thing this plugin can do.
+- Only made-up people in tests: this repo is public.
+
 ## Linting
 
 - ESLint is preconfigured with `eslint-plugin-obsidianmd` for Obsidian-specific rules.
