@@ -734,6 +734,7 @@ export default class TwoOfMePlugin extends Plugin {
 			if (p && c && people.length && people.join('/') === companies.join('/')) {
 				Object.assign(this.data, { folder: people.join('/'), people: p, companies: c });
 			}
+			this.contacts.created(file.path);
 		}
 		const all: NoteState[] = [...Object.values(this.data.peopleNotes), ...Object.values(this.data.companyNotes)];
 		for (const note of all) if (note.path) note.path = moved(note.path);

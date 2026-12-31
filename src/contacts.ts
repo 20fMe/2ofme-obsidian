@@ -128,13 +128,13 @@ export class Contacts {
 		const people = peopleFolder(data);
 		// One that is still there may be what the person wants to see.
 		const from = contacts.folders.filter((f) => f !== people && (moved || !this.app.vault.getAbstractFileByPath(f)));
-		contacts.folders = [...contacts.folders.filter((f) => f !== people && !this.app.vault.getAbstractFileByPath(f)), people]; // the last is the one of now
+		contacts.folders = [...contacts.folders.filter((f) => f !== people && !(moved && this.app.vault.getAbstractFileByPath(f))), people]; // the last is the one of now
 		const words = await this.app.vault.read(file);
 		if (pointed(words, from, people) === words) return;
 		await this.app.vault.process(file, (now) => (ours(now) ? pointed(now, from, people) : now));
 	}
 
-	/** A new folder has the name of one of before: from now on, a filter that names it is the person's own. */
+	/** A folder made or moved here has the name of one of before: from now on, a filter that names it is the person's own. */
 	created(path: string): void {
 		const { contacts } = this.data();
 		if (contacts && path !== peopleFolder(this.data())) contacts.folders = contacts.folders.filter((f) => f !== path);

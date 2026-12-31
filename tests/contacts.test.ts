@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { day, initials } from '../src/contacts-view';
 import { Photos } from '../src/photos';
-import { connections, Plugin, storage } from './fake-obsidian';
+import { connections, Plugin, storage, TFile } from './fake-obsidian';
 import { ACME, crowd, DANA, DANA_NOTE, HOUR, pass, person, said, settle, World } from './world';
 
 const LIST = '2ofMe/Contacts.base';
@@ -599,14 +599,29 @@ test('a folder with many notes renamed: the list is read a few times, not once f
 });
 
 test('the person shows an archive that has the old name of the folder, then moves it: the list stays on it', async () => {
+	for (const make of ['new', 'moved']) {
+		const w = await new World().start();
+		await w.app.vault.createFolder('Old');
+		await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
+		await settle();
+		if (make === 'new') await w.app.vault.createFolder('2ofMe/People');
+		else await w.app.vault.rename(w.app.vault.getAbstractFileByPath('Old')!, '2ofMe/People');
+		await w.app.vault.modify(w.file(LIST), w.file(LIST).content.replace('2ofMe/Friends', '2ofMe/People'));
+		await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, 'Archive');
+		await w.sync();
+		assert.equal(shown(w), 'file.inFolder("2ofMe/People")', make);
+	}
+});
+
+test('settings come from another device before the folder is renamed here: the list follows once it is', async () => {
 	const w = await new World().start();
-	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
-	await settle();
-	await w.app.vault.createFolder('2ofMe/People');
-	await w.app.vault.modify(w.file(LIST), w.file(LIST).content.replace('2ofMe/Friends', '2ofMe/People'));
-	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, 'Archive');
+	await w.arrives({ ...w.data, people: 'Friends' });
 	await w.sync();
-	assert.equal(shown(w), 'file.inFolder("2ofMe/People")');
+	const old = w.app.vault.getAbstractFileByPath('2ofMe/Friends');
+	if (old) await w.app.vault.delete(old as TFile);
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
+	await w.sync();
+	assert.equal(shown(w), 'file.inFolder("2ofMe/Friends")');
 });
 
 test('a filter written over several lines is left as it is', async () => {
