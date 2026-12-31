@@ -320,6 +320,7 @@ export default class TwoOfMePlugin extends Plugin {
 		}
 		let error = await this.sync(again);
 		await this.sendWaiting();
+		this.settingTab.refresh();
 		error ??= this.notSent();
 		if (!error && this.waiting) error = 'Some of your notes haven’t gone to 2ofMe yet. It tries again by itself.';
 		notice.hide();
@@ -869,7 +870,7 @@ class DeleteModal extends Modal {
 			.addButton((b) =>
 				b
 					.setButtonText('Delete from 2ofMe')
-					.setWarning()
+					.setDestructive()
 					.onClick(() => {
 						this.yes = true;
 						this.close();

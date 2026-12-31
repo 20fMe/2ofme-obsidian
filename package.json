@@ -1,6 +1,6 @@
 {
 	"name": "2ofme-obsidian",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Sync people from 2ofMe into notes, one note per person.",
 	"main": "main.js",
 	"type": "module",
@@ -8,7 +8,7 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
-		"lint": "eslint .",
+		"lint": "eslint . --max-warnings 0",
 		"test": "node tests/run.mjs"
 	},
 	"keywords": [],

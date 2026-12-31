@@ -54,9 +54,19 @@ flowchart LR
 ## Make a change
 
 1. Create a branch.
-2. Add a test in `tests/` that fails without your change. Losing someone's writing is the worst thing this plugin can do, so anything that writes, sends or deletes needs one.
-3. Run `npm run build`, `npm run lint` and `npm test`.
+2. Add a test in `tests/` that fails without your change. Losing someone's writing is the worst thing this plugin can do, so anything that writes, sends or deletes needs one. So does every new feature and every bug you fix.
+3. Run `npm run build`, `npm run lint` and `npm test`. The code follows [Obsidian's plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines) and strict TypeScript. The linter checks both, and a warning counts as an error.
 4. If people will notice the change, update the [user guide](docs/user-guide.md).
-5. Open a pull request. The same checks run on it, with a scan of the libraries and one for secrets.
+5. Open a pull request. The same checks run on it, with a scan of the libraries and one for secrets. [How it is reviewed](GOVERNANCE.md#how-a-change-gets-in).
+
+By opening a pull request, you say that you wrote the change or have the right to share it, under this project's [MIT license](LICENSE). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 **This repo is public.** Never commit a key, or anyone's name, contact details or notes. Everyone in the tests is made up.
+
+## Publish a release
+
+For maintainers.
+
+1. In a pull request, run `npm version <number> --no-git-tag-version`. Merge it.
+2. Tag that commit with the number alone, such as `0.2.0`, and push the tag. GitHub builds the files and makes a draft release.
+3. Write what changed for the person using it, and any security problem it fixes. Then publish it.
