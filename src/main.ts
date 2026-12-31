@@ -1,5 +1,6 @@
 import { App, debounce, Modal, Notice, Plugin, Setting, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { Refused, SignedOut, TryLater, TwoOfMeApi } from './api';
+import { addLogo } from './icon';
 import { companiesFolder, inside, Notes, peopleFolder } from './notes';
 import { TwoOfMeSettingTab } from './settings';
 import { DEFAULT_DATA, NoteState, TwoOfMeData } from './state';
@@ -32,6 +33,7 @@ export default class TwoOfMePlugin extends Plugin {
 	private open: string | null = null;
 
 	async onload() {
+		addLogo();
 		await this.load_();
 		this.api = new TwoOfMeApi(this.app, () => this.data.server);
 		this.notes = new Notes(this.app, () => this.data);

@@ -1,6 +1,8 @@
-import { App, normalizePath, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { App, DropdownComponent, normalizePath, Notice, PluginSettingTab, setIcon, Setting } from 'obsidian';
+import { FolderSuggest } from './folder-suggest';
+import { LOGO } from './icon';
 import TwoOfMePlugin from './main';
-import { companiesFolder, peopleFolder } from './notes';
+import { companiesFolder, inside, peopleFolder } from './notes';
 
 /** How close someone is in 2ofMe, and everyone closer. */
 const LEVELS: Record<string, string> = {
@@ -10,8 +12,13 @@ const LEVELS: Record<string, string> = {
 	'2': 'Acquaintance or closer',
 };
 
+function counted(people: number): string {
+	return `${people.toLocaleString()} ${people === 1 ? 'person' : 'people'}`;
+}
+
 /** The plugin's tab in Obsidian's settings. */
 export class TwoOfMeSettingTab extends PluginSettingTab {
+	icon = LOGO;
 	private shown = false;
 	private asked = 0;
 
@@ -43,12 +50,12 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 				.setDesc(
 					'See who someone is at the top of their note. What you write in it goes to 2ofMe, and makes their brief better. Company notes and all your other notes stay in Obsidian.',
 				)
-				.addButton((b) =>
-					b
-						.setButtonText('Connect 2ofMe')
+				.addButton((b) => {
+					b.setButtonText('Connect 2ofMe')
 						.setCta()
-						.onClick(() => void plugin.connect()),
-				);
+						.onClick(() => void plugin.connect());
+					setIcon(b.buttonEl.createSpan({ cls: 'twoofme-logo', prepend: true }), LOGO);
+				});
 			return;
 		}
 
@@ -56,52 +63,58 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 			.setName('Connected to 2ofMe')
 			.addButton((b) => b.setButtonText('Disconnect').onClick(() => void plugin.disconnect()));
 
+		let level!: DropdownComponent;
 		new Setting(containerEl)
 			.setName('Who gets a note')
 			.setDesc('Based on how close you are in 2ofMe.')
-			.addDropdown((d) =>
-				d
+			.addDropdown((d) => {
+				level = d
 					.addOptions(LEVELS)
 					.setValue(String(data.strength))
 					.onChange(async (value) => {
 						data.strength = Number(value);
 						await plugin.save();
 						this.display();
-					}),
-			);
+					});
+			});
 
-		this.folder('Create folders in', data.folder, (value) => (data.folder = value));
-		this.folder('People folder name', data.people, (value) => (data.people = value));
-		this.folder('Companies folder name', data.companies, (value) => (data.companies = value));
+		this.where();
 
 		if (data.madeFor === data.strength) {
 			new Setting(containerEl)
 				.setName('Sync now')
 				.setDesc('Your notes are updated when Obsidian opens, then every hour.')
 				.addButton((b) => b.setButtonText('Sync now').onClick(() => void plugin.syncNow()));
+			void this.count(level);
 			return;
 		}
 		const row = new Setting(containerEl)
 			.setName('Create notes')
 			.setDesc('One per person, and one per company. These are new notes. The ones you already have don’t change.');
-		void this.offer(row);
+		void this.count(level, row);
 	}
 
-	/** The button says how many people that is, so it waits for the count. */
-	private async offer(row: Setting): Promise<void> {
+	/** Each choice says how many people it is, and so does the button. */
+	private async count(level: DropdownComponent, create?: Setting): Promise<void> {
 		const { plugin } = this;
 		const mine = ++this.asked;
-		let people: number;
+		let counts: Record<string, number>;
 		try {
-			people = (await plugin.api.people(plugin.data.strength)).length;
+			counts = await plugin.api.counts();
 		} catch (e) {
-			if (mine === this.asked) row.setDesc(plugin.api.connected ? "2ofMe can't be reached. Open this page again in a minute." : (e as Error).message);
+			if (mine === this.asked)
+				create?.setDesc(plugin.api.connected ? "2ofMe can't be reached. Open this page again in a minute." : (e as Error).message);
 			return;
 		}
 		if (mine !== this.asked) return;
-		row.addButton((b) =>
+		const now = level.getValue();
+		level.selectEl.empty(); // made again, not renamed: Obsidian fits the field to its words when they are added
+		for (const [value, name] of Object.entries(LEVELS)) level.addOption(value, `${name} (${counted(counts[value] ?? 0)})`);
+		level.setValue(now);
+		const people = counts[plugin.data.strength] ?? 0;
+		create?.addButton((b) =>
 			b
-				.setButtonText(`Create notes for ${people} ${people === 1 ? 'person' : 'people'}`)
+				.setButtonText(`Create notes for ${counted(people)}`)
 				.setCta()
 				.setDisabled(people === 0)
 				.onClick(async () => {
@@ -111,12 +124,20 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/** Saved when you leave the field, not at each letter: the folder in the vault is renamed with it. */
-	private folder(name: string, value: string, set: (value: string) => void): void {
-		new Setting(this.containerEl).setName(name).addText((text) => {
-			text.setValue(value);
-			text.inputEl.addEventListener('change', () => void this.rename(text.getValue(), value, set));
-		});
+	/** One of the vault's folders, or a new name. Saved when you pick one or leave the field, not at each letter. */
+	private where(): void {
+		const { data } = this.plugin;
+		const own = [peopleFolder(data), companiesFolder(data)];
+		new Setting(this.containerEl)
+			.setName('Folder for your notes')
+			.setDesc(`People go in ${own[0]}, companies in ${own[1]}. You can rename both folders in Obsidian.`)
+			.addSearch((search) => {
+				search.setPlaceholder('Pick a folder or type a new one').setValue(data.folder);
+				search.clearButtonEl.hide();
+				const save = (path: string) => void this.rename(path, data.folder, (value) => (data.folder = value));
+				new FolderSuggest(this.app, search.inputEl, (f) => !own.some((o) => f.path === o || inside(f.path, o)), save);
+				search.inputEl.addEventListener('change', () => save(search.getValue()));
+			});
 	}
 
 	private async rename(typed: string, before: string, set: (value: string) => void): Promise<void> {

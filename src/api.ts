@@ -254,6 +254,11 @@ export class TwoOfMeApi {
 		return this.everything<Person>('people', strength);
 	}
 
+	/** How many people each level gives, by level. */
+	async counts(): Promise<Record<string, number>> {
+		return (await this.ask<{ people: Record<string, number> }>('GET', '/obsidian/counts')).people;
+	}
+
 	companies(strength: number): Promise<Company[]> {
 		return this.everything<Company>('companies', strength);
 	}
