@@ -315,8 +315,8 @@ export class World {
 	}
 	/** The plugin's page in Obsidian's settings, open. */
 	async settings(): Promise<Page> {
-		const tab = this.inObsidian.tab as unknown as { display(): void; containerEl: Page };
-		tab.display();
+		const tab = this.inObsidian.tab as unknown as { open(): void; containerEl: Page };
+		tab.open();
 		await settle();
 		return tab.containerEl;
 	}

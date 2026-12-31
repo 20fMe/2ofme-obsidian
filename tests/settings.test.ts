@@ -35,6 +35,37 @@ test('says how many people each choice is, and makes that many notes', async () 
 	assert.ok((await w.settings()).button('Sync now'));
 });
 
+test('opening the page asks how many people there are once, and nothing when not connected', async () => {
+	const w = await new World().open();
+	const asked = () => w.server.requests.filter((r) => r.url.includes('/counts')).length;
+	await w.settings();
+	assert.equal(asked(), 0);
+	await w.start();
+	const before = asked();
+	await w.settings();
+	assert.equal(asked(), before + 1);
+});
+
+test('opened again, the page says what is true now', async () => {
+	const w = await new World().start();
+	assert.match((await w.settings()).row('Sync now').desc, /^Your notes are updated/);
+	w.server.online = false;
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(5 * MINUTE);
+	assert.match((await w.settings()).row('Sync now').desc, /^1 note hasn’t gone to 2ofMe yet/);
+	w.server.online = true;
+	await pass(HOUR);
+	assert.match((await w.settings()).row('Sync now').desc, /^Your notes are updated/);
+});
+
+test('Sync now, with the page open: it ends on what is true once notes are sent', async () => {
+	const w = await new World().start();
+	const page = await w.settings();
+	await page.button('Sync now').click();
+	await settle();
+	assert.match(page.row('Sync now').desc, /^Your notes are updated/);
+});
+
 test('another choice writes nothing until Create notes is pressed', async () => {
 	const w = await new World().start();
 	const page = await w.settings();

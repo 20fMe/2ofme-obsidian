@@ -273,7 +273,7 @@ export class ButtonComponent {
 	setCta() {
 		return this;
 	}
-	setWarning() {
+	setDestructive() {
 		return this;
 	}
 	setDisabled(disabled: boolean) {
@@ -348,6 +348,22 @@ export class PluginSettingTab {
 		readonly app: App,
 		_plugin: unknown,
 	) {}
+	getSettingDefinitions(): { name: string; desc?: string; visible?: () => boolean; render: (row: Setting) => unknown }[] {
+		return [];
+	}
+	private items: ReturnType<PluginSettingTab['getSettingDefinitions']> = [];
+	update() {
+		this.items = this.getSettingDefinitions();
+		this.open();
+	}
+	/** Someone opens the page: Obsidian draws what it was told last, and doesn't ask again. */
+	open() {
+		this.containerEl.empty();
+		for (const { name, desc = '', visible, render } of this.items) {
+			// It draws the hidden ones too, and hides them.
+			render(new Setting((visible?.() ?? true) ? this.containerEl : new Page()).setName(name).setDesc(desc));
+		}
+	}
 }
 
 export class Modal {
@@ -424,6 +440,7 @@ export class Plugin {
 	}
 	addSettingTab(tab: PluginSettingTab) {
 		this.tab = tab;
+		tab.update();
 	}
 	addCommand(command: { id: string; callback: () => unknown }) {
 		this.commands.set(command.id, command.callback);

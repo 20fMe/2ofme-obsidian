@@ -37,7 +37,7 @@ Next: [the user guide](docs/user-guide.md).
 
 ### Install it by hand
 
-You need Obsidian 1.11.4 or later.
+You need Obsidian 1.13 or later.
 
 1. From the newest [release](https://github.com/20fMe/2ofme-obsidian/releases), download `main.js`, `manifest.json` and `styles.css`. No release there yet? [Build it](CONTRIBUTING.md#run-it) instead.
 2. In Obsidian, open **Settings → Community plugins**. If it asks, turn on community plugins.
@@ -63,6 +63,8 @@ More: [what is sent, and what deleting does](docs/user-guide.md#what-goes-to-2of
 | Run it on my computer | [Run it](CONTRIBUTING.md#run-it) |
 | Understand the code | [How the code is organized](CONTRIBUTING.md#how-the-code-is-organized) |
 | Change something | [Make a change](CONTRIBUTING.md#make-a-change) |
+| Know who decides, and how | [Who decides](GOVERNANCE.md) |
+| See how notes and contacts are protected | [Security design](docs/security-design.md) |
 | Report a security problem | [Privately](SECURITY.md), never in an issue |
 | Report a bug | [Issues](https://github.com/20fMe/2ofme-obsidian/issues). They are public: leave out names, contact details and your notes |
 

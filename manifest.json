@@ -1,8 +1,8 @@
 {
 	"id": "2ofme",
 	"name": "2ofMe",
-	"version": "0.1.0",
-	"minAppVersion": "1.11.4",
+	"version": "0.1.1",
+	"minAppVersion": "1.13.0",
 	"description": "See who someone is at the top of their note, and send what you write in it to 2ofMe.",
 	"author": "2ofMe",
 	"authorUrl": "https://get2ofme.com",

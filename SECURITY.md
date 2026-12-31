@@ -6,7 +6,15 @@ Say what someone could do with it, and the steps to see it happen. Leave out rea
 
 This is also the place for a problem in how the plugin signs in or talks to 2ofMe.
 
+## What happens next
+
+1. A maintainer answers within 14 days, and usually sooner.
+2. We check it, then fix it privately, with you if you like.
+3. We publish the fix and what it was about, and thank you by name unless you'd rather not.
+
 Fixes go into the newest [release](https://github.com/20fMe/2ofme-obsidian/releases). Older ones don't get them.
+
+How the plugin protects notes and contacts: [security design](docs/security-design.md).
 
 ## Check a release is ours
 
