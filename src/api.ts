@@ -107,6 +107,8 @@ export class TwoOfMeApi {
 	private renewing: Promise<SignIn> | null = null;
 	/** Goes up when a sign-in ends, or another begins: an answer still on its way for the one before is dropped. */
 	private turn = 0;
+	/** Goes up when someone presses Connect: only the last one counts. */
+	private attempt = 0;
 
 	constructor(
 		private readonly app: App,
@@ -152,6 +154,8 @@ export class TwoOfMeApi {
 	/** Registers this copy of the plugin, then gives the address where the person signs in and presses Allow. */
 	async startSignIn(): Promise<string> {
 		const { turn } = this;
+		const attempt = ++this.attempt;
+		this.pending = null;
 		const answer = await send(
 			`${SERVER}/register`,
 			'POST',
@@ -169,7 +173,7 @@ export class TwoOfMeApi {
 		const client = (answer.json as { client_id: string }).client_id;
 		const verifier = random();
 		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-		if (turn !== this.turn) throw new Refused(400, 'Press Connect again.');
+		if (turn !== this.turn || attempt !== this.attempt) throw new Refused(400, 'Press Connect again.');
 		this.pending = { client, state: random(), verifier, at: Date.now() };
 		const query = new URLSearchParams({
 			response_type: 'code',
@@ -185,7 +189,7 @@ export class TwoOfMeApi {
 
 	/** The browser came back: the one-time code is traded for the keys, kept once `own` has written whose vault it is. */
 	async finishSignIn(params: Record<string, string>, own: (account: string) => Promise<void>): Promise<void> {
-		const { turn } = this;
+		const { turn, attempt } = this;
 		const pending = this.pending;
 		if (!pending || params.state !== pending.state || Date.now() - pending.at > PENDING_MINUTES * 60_000) {
 			throw new Refused(400, 'This sign-in was not started here, or took too long. Press Connect again.');
@@ -199,7 +203,8 @@ export class TwoOfMeApi {
 			redirect_uri: CALLBACK,
 		});
 		try {
-			if (turn !== this.turn) throw new Refused(400, 'Press Connect again.'); // disconnected, or turned off, meanwhile
+			// Disconnected, turned off, or Connect pressed again, meanwhile.
+			if (turn !== this.turn || attempt !== this.attempt) throw new Refused(400, 'Press Connect again.');
 			const whose = this.owner();
 			if (whose && whose !== signIn.account) throw new Refused(409, OTHER_ACCOUNT);
 			await own(signIn.account);

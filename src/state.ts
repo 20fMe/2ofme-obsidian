@@ -11,6 +11,8 @@ export interface NoteState {
 	wrote: Record<string, string>;
 	/** Deleted in Obsidian, so it isn't made again at the next sync. */
 	deleted?: boolean;
+	/** Deleted in Obsidian, and the answer was to keep it in 2ofMe: another device doesn't delete it either. */
+	kept?: boolean;
 }
 
 /** The plugin's data.json. It travels with the vault, to every device that has it. */
@@ -28,6 +30,8 @@ export interface TwoOfMeData {
 	begun: boolean;
 	peopleNotes: Record<string, NoteState>;
 	companyNotes: Record<string, NoteState>;
+	/** Files that say they are someone's note while that note is elsewhere: duplicates, which are the person's own. */
+	copies: string[];
 }
 
 export const DEFAULT_DATA: TwoOfMeData = {
@@ -40,6 +44,7 @@ export const DEFAULT_DATA: TwoOfMeData = {
 	begun: false,
 	peopleNotes: {},
 	companyNotes: {},
+	copies: [],
 };
 
 /** What this device knows of one person's text. */
@@ -66,21 +71,23 @@ export type Gone = 'deleted' | 'emptied';
 export interface ThisDevice {
 	/** The account someone signed in with here. A vault copied from elsewhere asks nothing until someone does. */
 	account: string;
+	/** Not disconnected here since. Some phones keep one storage of keys for every vault: another one's are not this one's. */
+	signedIn: boolean;
+	/** Notes were made with that account, whatever older settings say. */
+	begun: boolean;
 	/** People whose note may say something 2ofMe doesn't have yet. */
 	toSend: string[];
 	/** People whose note was deleted or emptied here, before it is known how many are. */
 	gone: Record<string, Gone>;
 	/** Those to delete in 2ofMe. */
 	toDelete: Record<string, Gone>;
-	/** Files that say they are someone's note while that note is elsewhere: duplicates, which are the person's own. */
-	copies: string[];
 	texts: Record<string, TextState>;
 }
 
 const KEPT = '2ofme';
 
 export function newDevice(account: string): ThisDevice {
-	return { account, toSend: [], gone: {}, toDelete: {}, copies: [], texts: {} };
+	return { account, signedIn: account !== '', begun: false, toSend: [], gone: {}, toDelete: {}, texts: {} };
 }
 
 export function loadDevice(app: App): ThisDevice {

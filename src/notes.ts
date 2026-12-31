@@ -98,13 +98,18 @@ export class Notes {
 
 	/** Everyone a note in the vault says it is about, wherever it is: a note moved away is not a deleted one. */
 	everyone(): Set<string> {
-		const { copies } = this.device();
+		const { copies } = this.data();
 		const ids = new Set<string>();
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const id: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[ID];
 			if (typeof id === 'string' && !copies.includes(file.path)) ids.add(id);
 		}
 		return ids;
+	}
+
+	/** Obsidian is still reading some notes: who they are about can't be told yet. */
+	get reading(): boolean {
+		return this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && !this.app.metadataCache.getFileCache(file));
 	}
 
 	/** Obsidian read a note again. Its id was taken out, or another file took its place: it is the person's own now. */
@@ -133,7 +138,7 @@ export class Notes {
 				if (says !== null && says !== id) note.path = '';
 			}
 		}
-		device.copies = device.copies.filter((path) => this.app.vault.getFileByPath(path));
+		data.copies = data.copies.filter((path) => this.app.vault.getFileByPath(path));
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const kind = kinds.find(([folder]) => inside(file.path, folder));
 			if (!kind) continue;
@@ -144,13 +149,14 @@ export class Notes {
 			const known = notes[id];
 			if (known?.path === file.path && !known.deleted) continue;
 			if (known && known.path !== file.path && this.at(known, folder)) {
-				add(device.copies, file.path); // a duplicate, and it stays one when the note goes
+				add(data.copies, file.path); // a duplicate, and it stays one when the note goes
 				continue;
 			}
-			if (device.copies.includes(file.path)) continue;
+			if (data.copies.includes(file.path)) continue;
 			if (known) {
 				known.path = file.path;
 				delete known.deleted;
+				delete known.kept;
 			} else notes[id] = { path: file.path, wrote: {} };
 			if (notes === data.peopleNotes) {
 				delete device.gone[id];
@@ -283,8 +289,10 @@ export class Notes {
 			(note.wrote[key]?.split(' ') ?? []).some((m) => m === mark(value) || (wanted[key]?.means && m === mark(this.means(value, file.path, whose))));
 		const ours = (has: Record<string, unknown>, key: string) =>
 			has[key] === undefined || has[key] === null || has[key] === '' || wrote(key, has[key]);
+		// A link with other words on it still leads to the same note.
+		const says = (value: unknown, { value: now, means }: Wanted) => same(value, now) || (means && same(this.means(value, file.path, whose), means));
 		const changes = (has: Record<string, unknown>, key: string) =>
-			ours(has, key) && (wanted[key]?.value ? !same(has[key], wanted[key].value) : key in has && key in note.wrote);
+			ours(has, key) && (wanted[key]?.value ? !says(has[key], wanted[key]) : key in has && key in note.wrote);
 		const keys = Object.keys(wanted);
 		const isNew = Object.keys(note.wrote).length === 0;
 		const cached = this.app.metadataCache.getFileCache(file)?.frontmatter;

@@ -353,3 +353,12 @@ test('turned off while notes are being made: it stops there', async () => {
 	await w.plugin.makeNotes();
 	assert.equal(made, 2);
 });
+
+test('other words on a link to the same note stay', async () => {
+	const w = await new World().start();
+	await w.app.fileManager.processFrontMatter(w.file(DANA_NOTE), (has) => {
+		has.Company = '[[Acme|The big one]]';
+	});
+	await w.sync();
+	assert.equal(w.properties(DANA_NOTE).Company, '[[Acme|The big one]]');
+});

@@ -70,7 +70,7 @@ test('a note emptied is deleted in 2ofMe', async () => {
 	await w.write(DANA_NOTE, 'Hello');
 	await pass(MINUTE);
 	await w.write(DANA_NOTE, '  \n');
-	await pass(MINUTE);
+	await pass(2 * MINUTE);
 	assert.equal(w.server.notes.has('dana-ortiz'), false);
 });
 
@@ -387,5 +387,20 @@ test('turned off while a note is being read, nothing goes', async () => {
 	w.app.vault.read = read;
 	await w.open();
 	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+});
+
+test('refused while the person was hidden, and not listed now: Sync now tries again', async () => {
+	const w = await new World().start();
+	w.server.people = [];
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	assert.equal(w.server.notes.size, 0);
+	const real = w.server.answer.bind(w.server);
+	w.server.answer = async (r) => {
+		w.server.people = r.method === 'PUT' ? [DANA] : []; // in 2ofMe, but less close than the level picked
+		return real(r);
+	};
+	await w.sync();
 	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
 });

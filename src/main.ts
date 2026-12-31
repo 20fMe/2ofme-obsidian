@@ -9,8 +9,11 @@ const AFTER_LAST_CHANGE = 2 * 60_000;
 /** Obsidian saves what you typed up to two seconds later. */
 const AFTER_LEAVING = 3_000;
 const EVERY_HOUR = 60 * 60_000;
-/** A folder deleted, or a note moved by another program, says so piece by piece: wait for the last one, then count. */
-const AFTER_DELETING = 10_000;
+/**
+ * A folder deleted says so piece by piece, and so does a note moved on another device: gone here, then there, then in the
+ * settings. Wait for the last one, then count.
+ */
+const AFTER_DELETING = 60_000;
 /** More notes than this deleted at once: ask before deleting them in 2ofMe. */
 const ASK_ABOVE = 10;
 
@@ -43,6 +46,8 @@ export default class TwoOfMePlugin extends Plugin {
 	private question: DeleteModal | null = null;
 	private open: string | null = null;
 	private toldSignedOut = false;
+	/** How often a delete waited for Obsidian to read the vault. */
+	private waits = 0;
 	/** People whose note's Properties can't be read: its text stays here. */
 	private readonly unreadable = new Set<string>();
 	private closed = false;
@@ -54,7 +59,7 @@ export default class TwoOfMePlugin extends Plugin {
 		this.api = new TwoOfMeApi(
 			this.app,
 			() => this.data.account,
-			() => (this.mine ? this.data.account : ''),
+			() => (this.mine && this.device.signedIn ? this.data.account : ''),
 		);
 		this.notes = new Notes(
 			this.app,
@@ -123,6 +128,7 @@ export default class TwoOfMePlugin extends Plugin {
 		this.leave();
 		this.data.account = account;
 		if (this.device.account !== account) this.device = newDevice(account);
+		this.device.signedIn = true;
 	}
 
 	/** Obsidian Sync brought this file from another device. */
@@ -135,6 +141,7 @@ export default class TwoOfMePlugin extends Plugin {
 			this.leave();
 		}
 		this.data = data;
+		this.lookAgain(); // an older one can say a note is where it no longer is
 		this.open = this.personOf(this.app.workspace.getActiveFile());
 		this.settingTab.refresh();
 		this.showStatus();
@@ -199,15 +206,19 @@ export default class TwoOfMePlugin extends Plugin {
 	private async connected(params: Record<string, string>): Promise<void> {
 		try {
 			await this.api.finishSignIn(params, async (account) => {
-				const before = this.data.account;
+				const before = { account: this.data.account, device: this.device, signedIn: this.device.signedIn };
 				this.own(account);
 				const { data } = this;
 				try {
-					await this.save();
+					await this.saveData(data);
 				} catch (e) {
-					if (this.data === data) data.account = before; // not written: not theirs
+					// Not written: not theirs, and what waited for the account of before still waits.
+					if (this.data === data) data.account = before.account;
+					this.device = before.device;
+					this.device.signedIn = before.signedIn;
 					throw e;
 				}
+				this.keep();
 			});
 			this.toldSignedOut = false;
 			new Notice('Connected to 2ofMe.');
@@ -223,7 +234,8 @@ export default class TwoOfMePlugin extends Plugin {
 		const ending = this.api.disconnect(); // the keys are gone from here at once
 		this.leave();
 		// No note was made yet: any account can connect.
-		if (!this.data.begun) {
+		this.device.signedIn = false;
+		if (!this.data.begun && !this.device.begun) {
 			this.data.madeFor = 0;
 			this.data.account = '';
 			this.device = newDevice('');
@@ -258,7 +270,10 @@ export default class TwoOfMePlugin extends Plugin {
 			add(this.device.toSend, id);
 		}
 		this.timers.clear();
-		for (const text of Object.values(this.device.texts)) if (text.seen) text.seen = ''; // every note is looked at again
+		for (const text of Object.values(this.device.texts)) {
+			if (text.seen) text.seen = ''; // every note is looked at again
+			if (text.unknown) delete text.refused; // they may be in 2ofMe again
+		}
 		let error = await this.sync(again);
 		await this.sendWaiting();
 		error ??= this.notSent();
@@ -304,8 +319,9 @@ export default class TwoOfMePlugin extends Plugin {
 			const [people, companies] = await Promise.all([this.api.people(data.madeFor), this.api.companies(data.madeFor)]);
 			if (this.data !== data) throw new Changed();
 			if (!data.begun && people.length + companies.length) {
-				data.begun = true;
+				data.begun = device.begun = true;
 				await this.save();
+				if (this.data !== data) throw new Changed();
 			}
 			const failed = await this.notes.write(people, companies, again);
 			if (this.data !== data) throw new Changed();
@@ -322,7 +338,9 @@ export default class TwoOfMePlugin extends Plugin {
 				if (file && stamp(file) !== device.texts[id]?.seen && !this.timers.has(id)) add(device.toSend, id);
 			}
 			if (Object.keys(device.gone).length) this.askThenDelete();
+			device.begun ||= data.begun;
 			await this.save();
+			if (this.data !== data) return null; // those names are not for these settings
 			return failed.length ? `Couldn't update ${some(failed)}. Check the Properties at the top.` : null;
 		} catch (e) {
 			if (this.closed) return null;
@@ -442,6 +460,9 @@ export default class TwoOfMePlugin extends Plugin {
 	private async isGone(id: string, how: Gone, everyone: Set<string>): Promise<boolean> {
 		const file = this.notes.person(this.data.peopleNotes[id]);
 		if (file) return (await this.notes.text(id, file)) === '';
+		const note = this.data.peopleNotes[id];
+		// Another device says so: kept in 2ofMe, or moved out of the folder and not here yet.
+		if (note?.kept || (note?.path && !inside(note.path, peopleFolder(this.data)))) return false;
 		return how === 'deleted' && !everyone.has(id);
 	}
 
@@ -538,8 +559,8 @@ export default class TwoOfMePlugin extends Plugin {
 			this.timers.delete(id);
 			this.device.toSend.remove(id);
 			const text = this.device.texts[id];
-			// Not looked at here yet: another device may have sent it.
-			if (!note.deleted && (text?.seen === undefined || text.sent)) {
+			// Not looked at here as it was: another device may have sent it.
+			if (!note.deleted && (text?.sent || !(file instanceof TFile) || text?.seen !== stamp(file))) {
 				delete this.device.toDelete[id];
 				this.device.gone[id] = 'deleted';
 				this.askThenDelete();
@@ -580,6 +601,16 @@ export default class TwoOfMePlugin extends Plugin {
 		const ids: string[] = [];
 		try {
 			await this.notes.find(); // one that is back, or was only moved, is not deleted
+			if (this.notes.reading && ++this.waits <= 10) {
+				this.askThenDelete();
+				return;
+			}
+			this.waits = 0;
+			// The note open right now waits longer to be sent. Emptied with the others, it counts with them.
+			for (const id of this.timers.keys()) {
+				if (this.data !== data || !this.on(device)) break;
+				if (device.texts[id]?.sent && (await this.isGone(id, 'emptied', new Set()).catch(() => false))) device.gone[id] ??= 'emptied';
+			}
 			const everyone = this.notes.everyone();
 			for (const [id, how] of Object.entries(device.gone)) {
 				const gone = await this.isGone(id, how, everyone).catch(() => null); // can't be read: the next sync looks again
@@ -619,9 +650,11 @@ export default class TwoOfMePlugin extends Plugin {
 				text.seen ??= '';
 				delete text.sent;
 				delete text.sentAt;
+				const note = this.data.peopleNotes[id];
+				if (note) note.kept = true;
 			}
 		}
-		this.keep();
+		await this.save();
 		void this.sendWaiting();
 		if (Object.keys(device.gone).length) this.askThenDelete();
 	}
@@ -639,7 +672,7 @@ export default class TwoOfMePlugin extends Plugin {
 		}
 		const all: NoteState[] = [...Object.values(this.data.peopleNotes), ...Object.values(this.data.companyNotes)];
 		for (const note of all) if (note.path) note.path = moved(note.path);
-		this.device.copies = this.device.copies.map(moved);
+		this.data.copies = this.data.copies.map(moved);
 		this.saveSoon();
 	}
 

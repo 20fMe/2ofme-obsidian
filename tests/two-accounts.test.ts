@@ -113,7 +113,7 @@ test("the answer to Alex's delete changes nothing of Blake's", async () => {
 	await pass(MINUTE);
 	const go = hold(w, /DELETE/);
 	await w.delete(DANA_NOTE);
-	await pass(15 * SECOND);
+	await pass(65 * SECOND);
 	await w.arrives(blakes(w));
 	go();
 	await settle();
@@ -242,4 +242,90 @@ test("2ofMe asked Alex to wait: Blake doesn't", async () => {
 	await w.write(DANA_NOTE, "Blake's words");
 	await pass(MINUTE);
 	assert.equal(w.server.notes.get('dana-ortiz'), "Blake's words");
+});
+
+test("Blake's settings and notes arrive just before Alex's first note is made: none of Alex's details go in them", async () => {
+	const w = await new World().open();
+	await w.signIn();
+	const save = w.inObsidian.saveData.bind(w.inObsidian);
+	w.inObsidian.saveData = async (data) => {
+		await save(data);
+		if (!(data as TwoOfMeData).begun) return;
+		w.inObsidian.saveData = save;
+		await w.app.vault.createFolder('2ofMe');
+		await w.app.vault.createFolder('2ofMe/People');
+		await w.app.vault.create(DANA_NOTE, '---\nJob: CFO\n2ofMe ID: dana-ortiz\n---\n');
+		await w.arrives({ ...blakes(w), madeFor: 3 });
+	};
+	await w.plugin.makeNotes();
+	await pass(HOUR);
+	assert.deepEqual(w.properties(DANA_NOTE), { Job: 'CFO', '2ofMe ID': 'dana-ortiz' });
+});
+
+test('settings from before the first note come back: the vault is still its account’s', async () => {
+	const w = await new World().open();
+	await w.signIn();
+	const older = w.data;
+	await w.plugin.makeNotes();
+	await settle();
+	await w.arrives(older);
+	await w.plugin.disconnect();
+	w.server.account = BLAKE;
+	await w.signIn();
+	assert.equal(w.data.account, 'mark-of-alex');
+	assert.equal(w.plugin.api.connected, false);
+});
+
+test('disconnected in one vault, connected in another of the same phone: the first stays disconnected', async () => {
+	const a = await new World().start();
+	await a.plugin.disconnect();
+	const b = new World();
+	b.app.secrets = a.app.secrets;
+	await b.start();
+	await a.close();
+	b.server.asked = [];
+	await a.open();
+	assert.equal(a.plugin.api.connected, false);
+	assert.deepEqual(b.server.asked, []);
+});
+
+test('Connect pressed again: the first sign-in, still on its way, connects nobody', async () => {
+	const w = await new World().open();
+	await w.plugin.connect();
+	const go = hold(w, /token/);
+	w.inObsidian.protocol(w.server.allow(w.browser.at(-1) ?? ''));
+	await settle();
+	w.server.account = BLAKE;
+	await w.plugin.connect();
+	go();
+	await settle();
+	assert.equal(w.plugin.api.connected, false);
+	w.inObsidian.protocol(w.server.allow(w.browser.at(-1) ?? ''));
+	await settle();
+	assert.equal(w.data.account, BLAKE);
+});
+
+test("Blake's sign-in cannot be written down: Alex's delete still waits, and goes", async () => {
+	const w = await new World().start();
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	w.server.online = false;
+	await w.delete(DANA_NOTE);
+	await pass(2 * MINUTE);
+	w.server.online = true;
+	const alexs = w.data;
+	w.server.account = BLAKE;
+	await w.arrives(blakes(w));
+	const save = w.inObsidian.saveData.bind(w.inObsidian);
+	w.inObsidian.saveData = () => Promise.reject(new Error('disk full'));
+	await w.signIn();
+	w.inObsidian.saveData = save;
+	assert.equal(w.server.notes.size, 1);
+	w.server.account = 'mark-of-alex';
+	await w.close();
+	w.app.dataJson = JSON.stringify(alexs);
+	await w.open();
+	await w.signIn();
+	await pass(HOUR);
+	assert.equal(w.server.notes.size, 0);
 });
