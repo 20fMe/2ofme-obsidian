@@ -19,4 +19,5 @@ jobs:
                   results_file: score.json
                   results_format: json
                   publish_results: false
-            - run: jq -r '"SCORE \(.score)", (.checks[] | "CHECK \(.score) \(.name): \(.reason)")' score.json
+            - run: |
+                  jq -r '"SCORE \(.score)", (.checks[] | "CHECK \(.score) \(.name): \(.reason)")' score.json
