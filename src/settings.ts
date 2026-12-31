@@ -1,5 +1,5 @@
 import { App, DropdownComponent, normalizePath, Notice, PluginSettingTab, setIcon, Setting } from 'obsidian';
-import { FolderSuggest } from './folder-suggest';
+import { FolderPicker } from './folder-picker';
 import { LOGO } from './icon';
 import TwoOfMePlugin from './main';
 import { companiesFolder, inside, peopleFolder } from './notes';
@@ -124,20 +124,21 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 		);
 	}
 
-	/** One of the vault's folders, or a new name. Saved when you pick one or leave the field, not at each letter. */
 	private where(): void {
 		const { data } = this.plugin;
 		const own = [peopleFolder(data), companiesFolder(data)];
 		new Setting(this.containerEl)
-			.setName('Folder for your notes')
-			.setDesc(`People go in ${own[0]}, companies in ${own[1]}. You can rename both folders in Obsidian.`)
-			.addSearch((search) => {
-				search.setPlaceholder('Pick a folder or type a new one').setValue(data.folder);
-				search.clearButtonEl.hide();
-				const save = (path: string) => void this.rename(path, data.folder, (value) => (data.folder = value));
-				new FolderSuggest(this.app, search.inputEl, (f) => !own.some((o) => f.path === o || inside(f.path, o)), save);
-				search.inputEl.addEventListener('change', () => save(search.getValue()));
-			});
+			.setName('Where your notes go')
+			.setDesc(`${own[0]} and ${own[1]}`)
+			.addButton((b) =>
+				b.setButtonText('Change folder').onClick(() =>
+					new FolderPicker(
+						this.app,
+						(f) => !own.some((o) => f.path === o || inside(f.path, o)),
+						(path) => void this.rename(path, data.folder, (value) => (data.folder = value)),
+					).open(),
+				),
+			);
 	}
 
 	private async rename(typed: string, before: string, set: (value: string) => void): Promise<void> {
