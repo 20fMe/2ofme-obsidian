@@ -148,9 +148,21 @@ export function said(status: number, json: unknown, headers: Record<string, stri
 	return { status, json, headers, arrayBuffer: new ArrayBuffer(0) };
 }
 
+// Hashing runs on another thread, so how many turns it takes depends on the machine: it is counted, and waited for.
+let hashing = 0;
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (...given) => {
+	hashing++;
+	try {
+		return await digest(...given);
+	} finally {
+		hashing--;
+	}
+};
+
 /** Lets everything already started finish. */
 export async function settle(): Promise<void> {
-	for (let i = 0; i < 60; i++) await new Promise((done) => setImmediate(done));
+	for (let quiet = 0; quiet < 60; quiet = hashing ? 0 : quiet + 1) await new Promise((done) => setImmediate(done));
 }
 
 /** Time goes by, as it does for the plugin's timers: in small steps at first, then in larger ones. */
