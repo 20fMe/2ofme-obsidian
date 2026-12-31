@@ -17,7 +17,7 @@
 
 - **Who gets a note** follows how close you are in 2ofMe. It starts at Friendly or closer, and each choice says how many people it is.
 - **Where your notes go**: the plugin makes two folders, People and Companies, in the folder you pick. Rename them if you like.
-- **Create notes** makes one note per person, one per company they work at, and [Contacts](#the-contacts-list), a list of everyone. They are new notes: the ones you already have don't change.
+- **Create notes** makes one note per person, one per company they work at, and [Contacts](#the-contacts-list), a list of everyone. They are new notes: the ones you already have don't change, unless [their Properties have a `2ofMe ID`](#delete-move-or-copy-a-note).
 
 ## What comes from 2ofMe
 
@@ -38,7 +38,7 @@ The details are in Obsidian's Properties, at the top of the note. They are updat
 
 Open **Contacts**, next to the People and Companies folders. Click a name or a company to open its note.
 
-- **Change what it shows** with Obsidian's own buttons above it: Sort, Filter, Properties and Search. An update never changes your choices.
+- **Change what it shows** with Obsidian's own buttons above it: Sort, Filter, Properties and Search. An update never changes your choices. The name always comes first, with the job under it unless Job has a column.
 - **Photos** come from LinkedIn, through 2ofMe. They stay on each device, outside your vault, so they are never synced. Someone with no photo shows their initials.
 - **You deleted the list?** It comes back when you change **Who gets a note**, then press **Create notes**.
 - **There is no list?** It uses Bases, one of Obsidian's core plugins. Turn it on in **Settings → Core plugins**, then turn 2ofMe off and on.
@@ -47,7 +47,7 @@ Open **Contacts**, next to the People and Companies folders. Click a name or a c
 
 **What you write in a person's note**, below the Properties. 2ofMe's AI reads it to write that person's brief.
 
-It goes two minutes after you stop writing, when you leave the note, or when you press **Sync now**. The bottom of the window then says "Sent to 2ofMe at 2:14 PM".
+It goes two minutes after you stop writing, when you leave the note, or when you press **Sync now**. On a computer, the bottom of the window then says "Sent to 2ofMe at 2:14 PM". On a phone, the plugin's settings say if something is still waiting.
 
 **Everything else stays in Obsidian**: company notes, and every note outside the People folder.
 
@@ -89,4 +89,4 @@ Something else? [Contact 2ofMe](https://get2ofme.com/support/).
 ## Disconnect or uninstall
 
 - **Disconnect** stops all updates and sends on this device, and deletes the photos from it. Your notes stay, in Obsidian and in 2ofMe.
-- **Uninstall** also makes the vault forget which account it belongs to. If someone then connects another account, the notes of people that account also has go to it.
+- **Uninstall** leaves the photos on the device: press Disconnect first to delete them. It also makes the vault forget which account it belongs to. If someone then connects another account, the notes of people that account also has go to it.

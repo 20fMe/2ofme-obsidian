@@ -1,4 +1,4 @@
-import { BasesEntry, BasesPropertyId, BasesView, Keymap, NullValue, QueryController, Value } from 'obsidian';
+import { BasesEntry, BasesPropertyId, BasesView, DateValue, Keymap, NullValue, QueryController, Value } from 'obsidian';
 import { CONTACTS_VIEW } from './contacts';
 
 const NAME: BasesPropertyId = 'file.name';
@@ -34,23 +34,22 @@ export class ContactsView extends BasesView {
 	private readonly page: HTMLElement;
 	/** Obsidian's own page around it, which scrolls. */
 	private readonly around: HTMLElement;
-	private drawn = ROWS;
+	/** Those drawn so far, by the path of the note. */
+	private readonly drawn = new Map<string, { face: HTMLElement; name: string; photo?: string }>();
+	private rest: Iterator<void> | null = null;
 
 	constructor(
 		controller: QueryController,
 		container: HTMLElement,
-		/** The photo of the person whose note this is. */
-		private readonly photo: (path: string) => string | undefined,
+		/** Finds the photo of the person whose note is at a path. */
+		private readonly photos: () => (path: string) => string | undefined,
 	) {
 		super(controller);
 		this.page = container.createDiv({ cls: 'twoofme-contacts' });
 		this.around = container;
 		this.registerDomEvent(container, 'scroll', () => {
 			const { scrollTop, clientHeight, scrollHeight } = container;
-			if (this.drawn < this.data.data.length && scrollTop + clientHeight * 2 > scrollHeight) {
-				this.drawn += ROWS;
-				this.draw();
-			}
+			if (scrollTop + clientHeight * 2 > scrollHeight) this.more(ROWS);
 		});
 		this.register(() => this.page.remove());
 	}
@@ -63,40 +62,65 @@ export class ContactsView extends BasesView {
 		this.draw();
 	}
 
-	draw(): void {
+	private draw(): void {
 		if (!this.data) return;
 		const { page, around } = this;
 		const top = around.scrollTop;
+		const rows = Math.max(this.drawn.size, ROWS); // as far as the person had scrolled
 		page.empty();
+		this.drawn.clear();
+		this.rest = null;
 		if (!this.data.data.length) {
 			page.createDiv({ cls: 'twoofme-nobody', text: 'Nobody here.' });
 			return;
 		}
-		const order = this.config.getOrder();
-		const columns = order.filter((id) => id !== NAME);
+		this.rest = this.rows(page.createEl('table'));
+		this.more(rows);
+		around.scrollTop = top;
+	}
+
+	private more(rows: number): void {
+		if (!this.rest) return;
+		for (let n = 0; n < rows && this.rest; n++) if (this.rest.next().done) this.rest = null;
+		this.faces();
+	}
+
+	/** Draws one more person each time it is asked. */
+	private *rows(table: HTMLElement): Generator<void> {
+		const columns = this.config.getOrder().filter((id) => id !== NAME);
 		const jobBelow = !columns.includes(JOB);
-		const days = new Set(columns.filter((id) => day(this.data.data.map((e) => said(e.getValue(id))).find(Boolean) ?? '')));
-		const table = page.createEl('table');
+		const filled = (id: BasesPropertyId) => this.data.data.find((e) => said(e.getValue(id)))?.getValue(id);
+		const days = new Set(columns.filter((id) => filled(id) instanceof DateValue));
 		const head = table.createEl('thead').createEl('tr');
 		for (const id of [NAME, ...columns]) {
 			head.createEl('th', { text: this.config.getDisplayName(id), cls: days.has(id) ? 'mod-day' : '', attr: { scope: 'col' } });
 		}
-		let left = this.drawn;
 		for (const group of this.data.groupedData) {
-			if (left <= 0) break;
 			const body = table.createEl('tbody');
 			if (group.hasKey()) {
 				const cell = body.createEl('tr', { cls: 'twoofme-group' }).createEl('th', { attr: { colspan: columns.length + 1, scope: 'rowgroup' } });
 				group.key?.renderTo(cell, this.app.renderContext);
 			}
-			for (const entry of group.entries.slice(0, left)) {
+			for (const entry of group.entries) {
 				const row = body.createEl('tr');
 				this.who(row.createEl('td'), entry, jobBelow);
 				for (const id of columns) this.fill(row.createEl('td', { cls: days.has(id) ? 'mod-day' : '' }), entry.getValue(id));
+				yield;
 			}
-			left -= group.entries.length;
 		}
-		around.scrollTop = top;
+	}
+
+	/** Shows the photos of now, and initials for those with none. */
+	faces(): void {
+		const photo = this.photos();
+		for (const [path, one] of this.drawn) {
+			const now = photo(path);
+			if (now === one.photo) continue;
+			one.photo = now;
+			one.face.empty();
+			if (now) one.face.createEl('img', { attr: { src: now, alt: '' } });
+			else one.face.setText(initials(one.name));
+		}
 	}
 
 	private who(cell: HTMLElement, entry: BasesEntry, jobBelow: boolean): void {
@@ -108,10 +132,8 @@ export class ContactsView extends BasesView {
 		};
 		link.addEventListener('click', open);
 		link.addEventListener('auxclick', (e) => e.button === 1 && open(e));
-		const photo = this.photo(path);
-		const face = link.createSpan({ cls: 'twoofme-face', attr: { 'aria-hidden': 'true' } });
-		if (photo) face.createEl('img', { attr: { src: photo, alt: '' } });
-		else face.setText(initials(basename));
+		const face = link.createSpan({ cls: 'twoofme-face', text: initials(basename), attr: { 'aria-hidden': 'true' } });
+		this.drawn.set(path, { face, name: basename });
 		const words = link.createSpan({ cls: 'twoofme-words' });
 		words.createSpan({ cls: 'twoofme-name', text: basename });
 		const job = jobBelow && said(entry.getValue(JOB));
@@ -121,7 +143,7 @@ export class ContactsView extends BasesView {
 	private fill(cell: HTMLElement, value: Value | null): void {
 		const words = said(value);
 		if (!value || !words) return;
-		const date = day(words);
+		const date = value instanceof DateValue && day(words);
 		if (date) cell.setText(date);
 		else value.renderTo(cell.createDiv(), this.app.renderContext);
 	}

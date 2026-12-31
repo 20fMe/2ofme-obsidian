@@ -81,7 +81,7 @@ export default class TwoOfMePlugin extends Plugin {
 			name: '2ofMe contacts',
 			icon: LOGO,
 			factory: (controller, container) => {
-				const view = new ContactsView(controller, container, (path) => this.photoOf(path));
+				const view = new ContactsView(controller, container, () => this.photoOf());
 				this.views.add(view);
 				view.register(() => this.views.delete(view));
 				void this.photos.load();
@@ -369,7 +369,7 @@ export default class TwoOfMePlugin extends Plugin {
 			if (this.lists && data.begun) await this.contacts.make(again).catch((e: unknown) => console.error('2ofMe: the list was not made', e));
 			if (this.data !== data) throw new Changed();
 			// After the notes, and nothing waits for them.
-			if (this.contacts.file) void this.photos.update(people, (id) => this.api.photo(id), () => this.data === data && this.mine);
+			void this.photos.update(this.contacts.file ? people : [], (id) => this.api.photo(id), () => this.data === data && this.mine);
 			for (const p of people) {
 				const text = device.texts[p.person];
 				if (!text?.unknown) continue;
@@ -762,16 +762,19 @@ export default class TwoOfMePlugin extends Plugin {
 		this.drawSoon();
 	}
 
-	private photoOf(path: string): string | undefined {
-		if (!this.mine) return undefined;
-		const notes = this.data.peopleNotes;
-		for (const id in notes) if (notes[id]?.path === path) return this.photos.url(id);
-		return undefined;
+	/** The photo of the person whose note is at a path. */
+	private photoOf(): (path: string) => string | undefined {
+		const people = new Map<string, string>();
+		if (this.mine) for (const [id, note] of Object.entries(this.data.peopleNotes)) people.set(note.path, id);
+		return (path) => {
+			const id = people.get(path);
+			return id === undefined ? undefined : this.photos.url(id);
+		};
 	}
 
-	/** Photos come one by one: the lists are drawn once for many. */
+	/** Photos come one by one: they are shown once for many. */
 	private readonly drawSoon = debounce(() => {
-		for (const view of this.views) view.draw();
+		for (const view of this.views) view.faces();
 	}, 300, false);
 
 	// The status bar

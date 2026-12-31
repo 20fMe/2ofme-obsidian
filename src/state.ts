@@ -33,7 +33,7 @@ export interface TwoOfMeData {
 	/** Files that say they are someone's note while that note is elsewhere: duplicates, which are the person's own. */
 	copies: string[];
 	/** The list of everyone: where it is, and the People folder it names. Missing: none made yet. */
-	contacts?: { path: string; shows: string };
+	contacts?: { path: string; folders: string[] };
 }
 
 export const DEFAULT_DATA: TwoOfMeData = {

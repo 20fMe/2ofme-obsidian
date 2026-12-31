@@ -210,16 +210,36 @@ export class App {
 export class Page {
 	rows: Setting[] = [];
 	words: string[] = [];
+	/** What is on it, in order. */
+	inside: Page[] = [];
+	tag = '';
+	cls = '';
+	attr: Record<string, unknown> = {};
+	scrollTop = 0;
+	clientHeight = 0;
+	scrollHeight = 0;
 	empty() {
 		this.rows = [];
 		this.words = [];
+		this.inside = [];
 	}
-	createEl(_tag: string, made: { text?: string } = {}) {
+	createEl(tag: string, made: { text?: string; cls?: string; href?: string; attr?: Record<string, unknown> } = {}) {
 		if (made.text) this.words.push(made.text);
-		return new Page();
+		const page = Object.assign(new Page(), { tag, cls: made.cls ?? '', attr: made.attr ?? {}, words: made.text ? [made.text] : [] });
+		this.inside.push(page);
+		return page;
 	}
-	createSpan() {
-		return new Page();
+	createDiv(made = {}) {
+		return this.createEl('div', made);
+	}
+	createSpan(made = {}) {
+		return this.createEl('span', made);
+	}
+	addEventListener() {}
+	remove() {}
+	/** Everything of one class or tag, however deep. */
+	all(what: string): Page[] {
+		return this.inside.flatMap((p) => [...(p.cls === what || p.tag === what ? [p] : []), ...p.all(what)]);
 	}
 	setText(words: string) {
 		this.words = [words];
@@ -438,8 +458,34 @@ export function debounce(run: () => unknown, wait: number, again: boolean) {
 
 export const Platform = { isMobile: false };
 
-export class BasesView {}
+export class BasesView {
+	data: unknown;
+	config: unknown;
+	app = { renderContext: {}, workspace: {} };
+	private readonly onClose: (() => unknown)[] = [];
+	readonly on = new Map<string, () => unknown>();
+	register(close: () => unknown) {
+		this.onClose.push(close);
+	}
+	registerDomEvent(_page: unknown, event: string, does: () => unknown) {
+		this.on.set(event, does);
+	}
+	unload() {
+		for (const close of this.onClose) close();
+	}
+	onDataUpdated() {}
+}
 export class NullValue {}
+export class TextValue {
+	constructor(private readonly words: string) {}
+	toString() {
+		return this.words;
+	}
+	renderTo(page: Page) {
+		page.setText(this.words);
+	}
+}
+export class DateValue extends TextValue {}
 export const Keymap = { isModEvent: () => false };
 
 /** The device's own storage, by name then by person. Only what the plugin asks of it. */

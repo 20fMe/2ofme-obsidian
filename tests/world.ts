@@ -1,11 +1,12 @@
 /* A made-up 2ofMe and a made-up vault, with the real plugin between them. Everyone here is made up. */
+import { resolveObjectURL } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import type { App as RealApp, PluginManifest } from 'obsidian';
 import type { Company, Person } from '../src/api';
 import TwoOfMePlugin from '../src/main';
 import type { ThisDevice, TwoOfMeData } from '../src/state';
-import { App, Modal, network, Notice, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, storage, TFile } from './fake-obsidian';
+import { App, BasesView, DateValue, Modal, network, Notice, NullValue, Page, Platform, Plugin, RequestUrlParam, RequestUrlResponse, storage, TextValue, TFile } from './fake-obsidian';
 
 export const SECOND = 1000;
 export const MINUTE = 60 * SECOND;
@@ -170,7 +171,8 @@ export class World {
 	inObsidian!: Plugin;
 	browser: string[] = [];
 
-	constructor() {
+	/** `device`: a vault opened before, on the same computer. */
+	constructor(device?: World) {
 		mock.timers.reset();
 		mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: new Date('2026-12-31T17:00:00Z') });
 		network.answer = (request) => this.server.answer(request);
@@ -178,7 +180,8 @@ export class World {
 		Notice.said = [];
 		Platform.isMobile = false;
 		Plugin.bases = true;
-		storage.clear();
+		if (device) this.app.secrets = device.app.secrets;
+		else storage.clear();
 		Object.assign(globalThis, { open: (url: string) => this.browser.push(url) });
 	}
 
@@ -249,6 +252,34 @@ export class World {
 	get photos(): Record<string, number> {
 		const rows = [...(storage.get(this.device.photos)?.values() ?? [])] as { person: string; version: number }[];
 		return Object.fromEntries(rows.map((r) => [r.person, r.version]));
+	}
+	/** Contacts, open, with everyone who has a note: who is shown, and what is in the photo or the initials. */
+	list(): { view: BasesView; page: Page; faces: () => Promise<Record<string, string>> } {
+		const page = new Page();
+		const view = this.inObsidian.view?.factory({}, page);
+		if (!view) throw new Error('No list');
+		const value = (path: string, id: string) => {
+			const words = this.properties(path)[id.replace('note.', '')];
+			if (words === undefined || words === null) return new NullValue();
+			return id === 'note.Last talked' ? new DateValue(words as string) : new TextValue(words as string);
+		};
+		const entries = this.paths()
+			.filter((path) => path.startsWith('2ofMe/People/'))
+			.map((path) => ({ file: this.file(path), getValue: (id: string) => value(path, id) }));
+		view.data = { data: entries, groupedData: [{ hasKey: () => false, entries }] };
+		view.config = { getOrder: () => ['file.name', 'note.Company', 'note.Note', 'note.Last talked'], getDisplayName: (id: string) => id };
+		view.onDataUpdated();
+		const faces = async () => {
+			await settle(); // those kept on the device are read
+			await pass(SECOND);
+			const all = page.all('twoofme-who').map(async (who) => {
+				const src = who.all('img')[0]?.attr.src as string | undefined;
+				const shown = src ? await resolveObjectURL(src)?.text() : who.all('twoofme-face')[0]?.text;
+				return [who.all('twoofme-name')[0]?.text ?? '', shown ?? 'nothing'] as const;
+			});
+			return Object.fromEntries(await Promise.all(all));
+		};
+		return { view, page, faces };
 	}
 	/** What this device still has to do. */
 	get device(): ThisDevice {
