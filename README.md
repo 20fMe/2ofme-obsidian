@@ -1,8 +1,18 @@
 # 2ofMe for Obsidian
 
-A plugin that will sync people from [2ofMe](https://get2ofme.com) into your Obsidian vault, one note per person.
+Keep one note per person from [2ofMe](https://get2ofme.com) in your Obsidian vault.
 
-**Status:** just started. The code is still Obsidian's [sample plugin](https://github.com/obsidianmd/obsidian-sample-plugin). It doesn't connect to 2ofMe yet.
+- **See who someone is.** Their job, company, email, phone, LinkedIn and when you last talked are at the top of their note, kept up to date.
+- **What you write in a person's note goes to 2ofMe**, for a better brief on them. Company notes and all your other notes stay in Obsidian.
+
+**Status:** in development. It isn't open to 2ofMe accounts yet.
+
+## What it does in your vault
+
+- It makes two folders, People and Companies, in the folder you pick. It changes no note outside them.
+- In its own notes it writes only its own Properties. An update never changes your text.
+- A note you delete, or empty, is deleted in 2ofMe too. More than 10 at once: it asks first.
+- It talks to 2ofMe only. You sign in in your browser, and the sign-in stays on this device, in Obsidian's secret storage.
 
 ## Run it on your computer
 
