@@ -598,6 +598,94 @@ test('a folder with many notes renamed: the list is read a few times, not once f
 	assert.ok(reads < 10, `${reads} reads`);
 });
 
+test('the person shows an archive that has the old name of the folder, then moves it: the list stays on it', async () => {
+	const w = await new World().start();
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
+	await settle();
+	await w.app.vault.createFolder('2ofMe/People');
+	await w.app.vault.modify(w.file(LIST), w.file(LIST).content.replace('2ofMe/Friends', '2ofMe/People'));
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, 'Archive');
+	await w.sync();
+	assert.equal(shown(w), 'file.inFolder("2ofMe/People")');
+});
+
+test('a filter written over several lines is left as it is', async () => {
+	const w = await new World().start();
+	const { content } = w.file(LIST);
+	const own = `filters:\n  and:\n    - >-\n      file.inFolder("2ofMe/People")\n${content.slice(content.indexOf('properties:'))}`;
+	await w.app.vault.modify(w.file(LIST), own);
+	await w.app.vault.rename(w.app.vault.getAbstractFileByPath('2ofMe/People')!, '2ofMe/Friends');
+	await settle();
+	assert.equal(w.file(LIST).content, own);
+});
+
+test('a photo refused as gone leaves an open list at once, while another is still on its way', async () => {
+	const w = await withPhotos();
+	const { faces } = w.list();
+	await faces();
+	w.server.people = [{ ...DANA, photo: 9 }, person('omar-haddad', { photo: 9 }), person('lena-berg')];
+	w.server.photos.delete('dana-ortiz');
+	const real = w.server.answer.bind(w.server);
+	let go = () => {};
+	w.server.answer = async (r) => {
+		const answer = await real(r);
+		if (r.url.includes('omar-haddad/photo')) await new Promise<void>((done) => (go = done));
+		return answer;
+	};
+	await w.plugin.sync();
+	await settle();
+	assert.equal((await faces())['Dana Ortiz'], 'DO');
+	go();
+	await settle();
+});
+
+test('Disconnect is done while something still holds the photos open, and they go once it lets go', async () => {
+	const w = await withPhotos();
+	const name = w.device.photos;
+	const held = indexedDB.open(name);
+	await settle();
+	await w.plugin.disconnect();
+	await settle();
+	assert.equal(w.plugin.api.connected, false);
+	assert.ok(storage.has(name));
+	held.result.close();
+	await settle();
+	assert.equal(storage.has(name), false);
+	assert.deepEqual(w.device.photosToDelete, []);
+});
+
+test('a change of account that could not be saved: the photos of the first account are still there, offline', async () => {
+	const w = await withPhotos();
+	await w.close();
+	w.app.dataJson = JSON.stringify({ ...w.data, account: 'mark-of-blake', peopleNotes: {} });
+	await w.open();
+	w.server.account = 'mark-of-blake';
+	const { saveData } = w.plugin;
+	w.plugin.saveData = () => Promise.reject(new Error('No room left'));
+	await w.signIn();
+	w.plugin.saveData = saveData;
+	assert.equal(w.device.account, 'mark-of-alex');
+	assert.deepEqual(w.photos, { 'dana-ortiz': 7, 'omar-haddad': 3 });
+});
+
+test('uninstalled, then connected with another account: only the photos of that one, offline too', async () => {
+	const w = await withPhotos();
+	await w.close();
+	w.app.dataJson = null;
+	await w.open();
+	w.server.account = 'mark-of-blake';
+	w.server.people = [{ ...DANA, photo: 7 }];
+	w.server.photos.set('dana-ortiz', 'the Dana of Blake');
+	await w.signIn();
+	await w.plugin.makeNotes();
+	await settle();
+	assert.equal((await w.list().faces())['Dana Ortiz'], 'the Dana of Blake');
+	await w.close();
+	w.server.online = false;
+	await w.open();
+	assert.deepEqual(await w.list().faces(), { 'Dana Ortiz': 'the Dana of Blake', 'Omar Haddad': 'OH', 'Lena Berg': 'LB' });
+});
+
 test('only a real day is written as one, and a photo changes no row', async () => {
 	const w = await withPhotos();
 	await w.app.vault.modify(w.file(DANA_NOTE), w.file(DANA_NOTE).content.replace('---\n', '---\nNote: "2026-02-31"\n'));

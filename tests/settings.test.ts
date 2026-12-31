@@ -28,6 +28,7 @@ test('says how many people each choice is, and makes that many notes', async () 
 		'2': 'Acquaintance or closer (1,200 people)',
 	});
 	assert.deepEqual(w.paths(), []);
+	assert.match(page.row('Create notes').desc, /don’t change, unless one in that folder has a person’s 2ofMe ID: what you wrote in it is sent/);
 	await page.button('Create notes for 3 people').click();
 	await settle();
 	assert.equal(w.paths().filter((p) => p.includes('People')).length, 3);

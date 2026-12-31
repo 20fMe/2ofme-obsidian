@@ -22,6 +22,7 @@ function ours(words: string): boolean {
 	return Array.isArray(views) && views.some((v: { type?: unknown; createdBy?: unknown } | null) => v?.type === CONTACTS_VIEW && v.createdBy === MADE);
 }
 
+const filtersOf = (words: string) => JSON.stringify((read(words) as { filters?: unknown } | null)?.filters ?? null);
 const literally = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const quoted = (words: string) => `'${words.replace(/'/g, "''")}'`;
 
@@ -47,7 +48,11 @@ const names = (words: string, folder: string) => atTop(words, folder, () => '') 
 /** The list showing `to` in place of the last of the folders `from` it shows. */
 function pointed(words: string, from: string[], to: string): string {
 	const old = names(words, to) ? undefined : [...from].reverse().find((folder) => names(words, folder));
-	return old === undefined ? words : atTop(words, old, () => quoted(shows(to)));
+	if (old === undefined) return words;
+	const next = atTop(words, old, () => quoted(shows(to)));
+	// Written in a way we don't know, such as over several lines: better left as it is than changed wrongly.
+	const wanted = filtersOf(words).replace(JSON.stringify(shows(old)), () => JSON.stringify(shows(to)));
+	return filtersOf(next) === wanted ? next : words;
 }
 
 /** Contacts, the list of everyone who has a note: a base, Obsidian's own kind of list, that opens in our view. */
@@ -123,10 +128,16 @@ export class Contacts {
 		const people = peopleFolder(data);
 		// One that is still there may be what the person wants to see.
 		const from = contacts.folders.filter((f) => f !== people && (moved || !this.app.vault.getAbstractFileByPath(f)));
-		contacts.folders = [...contacts.folders.filter((f) => f !== people), people]; // the last is the one of now
+		contacts.folders = [...contacts.folders.filter((f) => f !== people && !this.app.vault.getAbstractFileByPath(f)), people]; // the last is the one of now
 		const words = await this.app.vault.read(file);
 		if (pointed(words, from, people) === words) return;
 		await this.app.vault.process(file, (now) => (ours(now) ? pointed(now, from, people) : now));
+	}
+
+	/** A new folder has the name of one of before: from now on, a filter that names it is the person's own. */
+	created(path: string): void {
+		const { contacts } = this.data();
+		if (contacts && path !== peopleFolder(this.data())) contacts.folders = contacts.folders.filter((f) => f !== path);
 	}
 
 	/** The person chose another folder for their notes: a list still beside them goes along. */

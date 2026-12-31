@@ -102,6 +102,7 @@ export class Photos {
 		const wanted = new Map(people.filter((p) => p.photo).map((p) => [p.person, p.photo as number]));
 		const drop = (people: string[]) => {
 			for (const person of people) this.hide(person);
+			this.changed();
 			return keep((table) => people.forEach((person) => table.delete(person)));
 		};
 		// Those on the device, and not only those shown: one that could not be deleted before is tried again.
@@ -109,9 +110,7 @@ export class Photos {
 		if (!on()) return;
 		const old = [...new Set([...(here as string[]), ...this.kept.keys()])].filter((person) => !wanted.has(person));
 		if (old.length) {
-			const dropped = drop(old);
-			this.changed();
-			await dropped;
+			await drop(old);
 			if (!on()) return;
 		}
 		const missing = [...wanted].filter(([person, version]) => this.kept.get(person)?.version !== version);

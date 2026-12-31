@@ -101,6 +101,7 @@ export default class TwoOfMePlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			if (this.closed) return;
 			this.registerEvent(this.app.vault.on('create', (file) => {
+					if (file instanceof TFolder) this.contacts.created(file.path);
 					if (file instanceof TFile && file.extension === 'md') this.notes.arrived.add(file.path);
 					this.lookAgain();
 				}));
@@ -157,8 +158,8 @@ export default class TwoOfMePlugin extends Plugin {
 		this.leave();
 		this.data.account = account;
 		if (this.device.account !== account) {
-			this.forgetPhotos();
-			this.device = { ...newDevice(account), photosToDelete: this.device.photosToDelete };
+			// Those of before are deleted once the sign-in is done: until then, it can still be undone.
+			this.device = { ...newDevice(account), photosToDelete: [...this.device.photosToDelete, this.device.photos] };
 			this.photosAgain();
 		}
 		this.device.signedIn = true;
@@ -259,6 +260,7 @@ export default class TwoOfMePlugin extends Plugin {
 					throw e;
 				}
 				this.keep();
+				this.deleteOldPhotos();
 			});
 			this.toldSignedOut = false;
 			new Notice('Connected to 2ofMe.');
