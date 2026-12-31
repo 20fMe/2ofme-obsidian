@@ -72,7 +72,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 					.addOptions(LEVELS)
 					.setValue(String(data.strength))
 					.onChange(async (value) => {
-						data.strength = Number(value);
+						plugin.data.strength = Number(value);
 						await plugin.save();
 						this.display();
 					});
@@ -129,7 +129,8 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 	}
 
 	private where(): void {
-		const { data } = this.plugin;
+		const { plugin } = this;
+		const { data } = plugin;
 		const own = [peopleFolder(data), companiesFolder(data)];
 		new Setting(this.containerEl)
 			.setName('Where your notes go')
@@ -139,7 +140,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 					new FolderPicker(
 						this.app,
 						(f) => !own.some((o) => f.path === o || inside(f.path, o)),
-						(path) => void this.rename(path, data.folder, (value) => (data.folder = value)),
+						(path) => void this.rename(path, data.folder, (value) => (plugin.data.folder = value)),
 					).open(),
 				),
 			);
@@ -162,6 +163,7 @@ export class TwoOfMeSettingTab extends PluginSettingTab {
 					await plugin.notes.renameFolder(old[1], now[1]);
 				} catch (e) {
 					set(before);
+					await plugin.notes.renameFolder(now[0], old[0]).catch(() => undefined); // both, or neither
 					new Notice((e as Error).message);
 				}
 			}

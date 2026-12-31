@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Platform } from './fake-obsidian';
-import { DANA_NOTE, HOUR, MINUTE, pass, said, settle, World } from './world';
+import { DANA_NOTE, HOUR, MINUTE, pass, said, SECOND, settle, World } from './world';
 
 const OTHER = /belong to another 2ofMe account/;
 
@@ -177,4 +177,55 @@ test('on a phone, which has no status bar, a sign-in that ended is said once', a
 	await pass(5 * HOUR);
 	assert.equal(w.said.filter((s) => s.startsWith('Sign in to 2ofMe again')).length, 1);
 	assert.ok((await w.settings()).row('Sign in to 2ofMe again'));
+});
+
+test('disconnected while the browser is open, or while the keys are on their way: it stays disconnected', async () => {
+	for (const when of ['browser', 'keys']) {
+		const w = await new World().start();
+		await w.plugin.connect();
+		const back = w.server.allow(w.browser.at(-1) ?? '');
+		if (when === 'browser') await w.plugin.disconnect();
+		else
+			w.server.next = [
+				async () => {
+					await w.plugin.disconnect();
+					return null;
+				},
+			];
+		w.inObsidian.protocol(back);
+		await settle();
+		assert.equal(w.plugin.api.connected, false, when);
+	}
+});
+
+test('a sign-in that cannot be written down connects nothing, and another account can still come', async () => {
+	const w = await new World().open();
+	const save = w.inObsidian.saveData.bind(w.inObsidian);
+	w.inObsidian.saveData = () => Promise.reject(new Error('disk full'));
+	await w.signIn();
+	assert.equal(w.plugin.api.connected, false);
+	assert.equal(w.app.secrets.size, 0);
+	w.inObsidian.saveData = save;
+	w.server.account = 'mark-of-blake';
+	await w.signIn();
+	assert.equal(w.data.account, 'mark-of-blake');
+});
+
+test('turned off while the keys are being renewed: still signed in when it is on again', async () => {
+	const w = await new World().start();
+	await pass(2 * HOUR);
+	w.server.next = [
+		async () => {
+			await w.close();
+			return null;
+		},
+	];
+	w.server.access = 'expired';
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(5 * SECOND);
+	w.server.next = [];
+	await w.open();
+	await pass(MINUTE);
+	assert.equal(w.plugin.api.connected, true);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
 });

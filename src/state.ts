@@ -9,14 +9,6 @@ export interface NoteState {
 	path: string;
 	/** A mark of each value the plugin wrote in the Properties. Another value there is the person's own, and stays. */
 	wrote: Record<string, string>;
-	/** A hash of the text 2ofMe has, or UNSURE. Missing: it has none. */
-	sent?: string;
-	/** When it was sent, in milliseconds. */
-	sentAt?: number;
-	/** A hash of the text 2ofMe refused. */
-	refused?: string;
-	/** Refused because the person was not in 2ofMe. */
-	unknown?: boolean;
 	/** Deleted in Obsidian, so it isn't made again at the next sync. */
 	deleted?: boolean;
 }
@@ -32,6 +24,8 @@ export interface TwoOfMeData {
 	strength: number;
 	/** The level notes were made for. 0: none made yet, so nothing is written in the vault, and nothing sent. */
 	madeFor: number;
+	/** Said before the first note is made: from then on the vault is this account's, even if Obsidian closes halfway. */
+	begun: boolean;
 	peopleNotes: Record<string, NoteState>;
 	companyNotes: Record<string, NoteState>;
 }
@@ -43,37 +37,63 @@ export const DEFAULT_DATA: TwoOfMeData = {
 	companies: 'Companies',
 	strength: 3,
 	madeFor: 0,
+	begun: false,
 	peopleNotes: {},
 	companyNotes: {},
 };
 
-/** What this device still has to do. It never travels: another device's older copy would lose it, or do it again. */
+/** What this device knows of one person's text. */
+export interface TextState {
+	/** The file as it was the last time its text was looked at. */
+	seen?: string;
+	/** A hash of the text 2ofMe has from here, or UNSURE. Missing: it has none. */
+	sent?: string;
+	/** When it was sent, in milliseconds. */
+	sentAt?: number;
+	/** A hash of the text 2ofMe refused. */
+	refused?: string;
+	/** Refused because the person was not in 2ofMe. */
+	unknown?: boolean;
+}
+
+/** An emptied note that is moved away is still there. A deleted one is gone. */
+export type Gone = 'deleted' | 'emptied';
+
+/**
+ * What this device knows and still has to do. It never travels: another device's older copy would lose a delete, do one
+ * again, or say 2ofMe has a text it doesn't.
+ */
 export interface ThisDevice {
+	/** The account someone signed in with here. A vault copied from elsewhere asks nothing until someone does. */
 	account: string;
 	/** People whose note may say something 2ofMe doesn't have yet. */
 	toSend: string[];
 	/** People whose note was deleted or emptied here, before it is known how many are. */
-	gone: string[];
+	gone: Record<string, Gone>;
 	/** Those to delete in 2ofMe. */
-	toDelete: string[];
-	/** When each person's note was last changed, as of the last time its text was looked at. */
-	seen: Record<string, number>;
+	toDelete: Record<string, Gone>;
+	/** Files that say they are someone's note while that note is elsewhere: duplicates, which are the person's own. */
+	copies: string[];
+	texts: Record<string, TextState>;
 }
 
 const KEPT = '2ofme';
 
 export function newDevice(account: string): ThisDevice {
-	return { account, toSend: [], gone: [], toDelete: [], seen: {} };
+	return { account, toSend: [], gone: {}, toDelete: {}, copies: [], texts: {} };
 }
 
-/** What was left to do here, unless it was for another account. */
-export function loadDevice(app: App, account: string): ThisDevice {
-	const kept = app.loadLocalStorage(KEPT) as ThisDevice | null;
-	return kept?.account === account ? { ...newDevice(account), ...kept } : newDevice(account);
+export function loadDevice(app: App): ThisDevice {
+	return { ...newDevice(''), ...(app.loadLocalStorage(KEPT) as ThisDevice | null) };
 }
 
 export function saveDevice(app: App, device: ThisDevice): void {
-	app.saveLocalStorage(KEPT, device);
+	try {
+		app.saveLocalStorage(KEPT, device);
+	} catch (e) {
+		// The device has no room left. It is still known until Obsidian closes, then notes are looked at again.
+		console.error('2ofMe: what is waiting could not be kept', e);
+	}
 }
 
 export function add(ids: string[], id: string): void {

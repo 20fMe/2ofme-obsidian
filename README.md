@@ -12,8 +12,10 @@ Keep one note per person from [2ofMe](https://get2ofme.com) in your Obsidian vau
 - It makes two folders, People and Companies, in the folder you pick. It changes no note outside them.
 - In its own notes it writes only its own Properties. An update never changes your text, nor a Property you wrote or corrected yourself.
 - A note is known by its `2ofMe ID`. Take that out, or move the note out of the People folder, and it is an ordinary note of yours again.
+- Any note in the People folder with a `2ofMe ID` counts as that person's note, also one you put there yourself, and what is written in it is sent. A duplicate of a note stays yours alone.
 - A note you delete, or empty, is deleted in 2ofMe too. More than 10 at once: it asks first.
-- It talks to 2ofMe only. You sign in in your browser, and the sign-in stays on this device, in Obsidian's secret storage.
+- It talks to 2ofMe only. You sign in in your browser, once on each device, and the sign-in stays there, in Obsidian's secret storage.
+- 2ofMe's server keeps the text of your people's notes, and counts how often the plugin reads people, and saves and removes notes. The plugin itself measures nothing. See [2ofMe's privacy policy](https://get2ofme.com/privacy).
 
 ## Run it on your computer
 

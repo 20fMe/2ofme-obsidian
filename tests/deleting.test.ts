@@ -1,7 +1,7 @@
 // Obsidian is the source: a note deleted there is deleted in 2ofMe. So a delete that wasn't meant must never go.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACME_NOTE, crowd, DANA_NOTE, HOUR, MINUTE, pass, said, SECOND, settle, World } from './world';
+import { ACME_NOTE, crowd, DANA, DANA_NOTE, HOUR, MINUTE, pass, person, said, SECOND, settle, World } from './world';
 
 /** Everyone has a note with something in it, and 2ofMe has it. */
 async function written(count: number): Promise<World> {
@@ -124,7 +124,7 @@ test('deleted with no connection, it goes when the connection is back, after a r
 	await w.open();
 	await pass(MINUTE);
 	assert.equal(w.server.notes.size, 0);
-	assert.deepEqual(w.device.toDelete, []);
+	assert.deepEqual(w.device.toDelete, {});
 });
 
 test('deleted while its text is being sent, it still goes from 2ofMe', async () => {
@@ -252,8 +252,8 @@ test('the plugin turned off right after a delete does nothing more', async () =>
 	const w = await one();
 	await w.delete(DANA_NOTE);
 	w.server.asked = [];
-	const kept = w.app.dataJson;
 	await w.close();
+	const kept = w.app.dataJson;
 	await pass(5 * HOUR);
 	assert.deepEqual(w.server.asked, []);
 	assert.equal(w.app.dataJson, kept);
@@ -265,7 +265,7 @@ test('deleted with no connection, then put back: it is never deleted in 2ofMe', 
 	w.server.online = false;
 	await w.delete(DANA_NOTE);
 	await pass(20 * SECOND);
-	assert.deepEqual(w.device.toDelete, ['dana-ortiz']);
+	assert.deepEqual(w.device.toDelete, { 'dana-ortiz': 'deleted' });
 	await w.app.vault.create(DANA_NOTE, content);
 	w.server.asked = [];
 	w.server.online = true;
@@ -299,7 +299,7 @@ test("another device's older settings neither lose a delete, nor do one again", 
 	w.server.online = true;
 	await pass(HOUR);
 	assert.equal(w.server.notes.size, 0);
-	assert.deepEqual(w.device.toDelete, []);
+	assert.deepEqual(w.device.toDelete, {});
 });
 
 test('put back at the very moment the delete would go: it is kept', async () => {
@@ -322,4 +322,153 @@ test('put back at the very moment the delete would go: it is kept', async () => 
 	await w.app.vault.create(DANA_NOTE, content);
 	await (w.plugin as unknown as { sendWaiting(): Promise<void> }).sendWaiting(); // before anything looked for it
 	assert.equal(w.server.asked.some((r) => r.startsWith('DELETE')), false);
+});
+
+const deletes = (w: World) => w.server.asked.filter((r) => r.startsWith('DELETE')).length;
+
+test('its id taken out, or another file put in its place, then deleted: 2ofMe keeps the note', async () => {
+	for (const content of ['Hello', '---\n2ofMe ID: priya-shah\n---\nHers', '---\nJob: Mine\n---\nMine']) {
+		const w = await one();
+		await w.app.vault.modify(w.file(DANA_NOTE), content);
+		await w.delete(DANA_NOTE);
+		await pass(5 * MINUTE);
+		assert.equal(deletes(w), 0, content);
+	}
+});
+
+test('emptied with no connection, then moved out of the folder or given back its text: 2ofMe keeps the note', async () => {
+	for (const then of ['moved', 'its id taken out']) {
+		const w = await one();
+		w.server.online = false;
+		await w.write(DANA_NOTE, '');
+		await pass(MINUTE);
+		assert.deepEqual(w.device.toDelete, { 'dana-ortiz': 'emptied' });
+		if (then === 'moved') await w.app.vault.rename(w.file(DANA_NOTE), 'Dana.md');
+		else await w.app.vault.modify(w.file(DANA_NOTE), 'Mine now');
+		w.server.online = true;
+		w.server.asked = [];
+		await pass(HOUR);
+		assert.equal(deletes(w), 0, then);
+	}
+});
+
+test('moved out of the folder by another program: it is in the vault, so not deleted', async () => {
+	const w = await one();
+	const { content } = w.file(DANA_NOTE);
+	await w.delete(DANA_NOTE);
+	await w.app.vault.create('Dana elsewhere.md', content);
+	await pass(HOUR);
+	assert.equal(deletes(w), 0);
+});
+
+test('emptied while waiting to be deleted, then deleted: it still goes', async () => {
+	const w = await one();
+	w.server.online = false;
+	await w.write(DANA_NOTE, '');
+	await pass(MINUTE);
+	await w.delete(DANA_NOTE);
+	w.server.online = true;
+	await pass(HOUR);
+	assert.equal(w.server.notes.size, 0);
+});
+
+test('11 written with no connection, then emptied: they are asked about together, even when 2ofMe asks to wait', async () => {
+	const w = new World();
+	w.server.people = [...crowd(11), person('zoe-late')];
+	await w.start();
+	const notes = w.paths().filter((p) => p.includes('Person'));
+	for (const path of notes) await w.write(path, 'Hello');
+	await pass(MINUTE);
+	w.server.online = false;
+	await w.write('2ofMe/People/Zoe Late.md', 'Hello');
+	for (const path of notes) await w.write(path, 'Hello again');
+	await pass(MINUTE);
+	for (const path of notes) await w.write(path, '');
+	w.server.online = true;
+	w.server.next = [said(429, {}, { 'retry-after': '60' })];
+	await pass(5 * MINUTE);
+	assert.equal(w.windows.length, 1);
+	assert.equal(deletes(w), 0);
+});
+
+test('put back under another name just before the delete would go, or while it is on its way: 2ofMe ends with the text', async () => {
+	const w = await one();
+	const { content } = w.file(DANA_NOTE);
+	w.server.online = false;
+	await w.delete(DANA_NOTE);
+	await pass(20 * SECOND);
+	w.server.online = true;
+	w.server.asked = [];
+	await w.app.vault.create('2ofMe/People/Dana again.md', content);
+	await (w.plugin as unknown as { sendWaiting(): Promise<void> }).sendWaiting();
+	assert.equal(deletes(w), 0);
+	await pass(MINUTE);
+
+	await w.delete('2ofMe/People/Dana again.md');
+	w.server.next = [
+		async () => {
+			await w.app.vault.create(DANA_NOTE, content);
+			await w.plugin.notes.find();
+			return null;
+		},
+	];
+	await pass(5 * MINUTE);
+	assert.equal(deletes(w), 1);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+});
+
+test('a delete whose answer is lost, then the note put back: the text is sent again', async () => {
+	const w = await one();
+	const { content } = w.file(DANA_NOTE);
+	w.server.next = [
+		(r) => {
+			w.server.notes.delete(r.url.split('/').pop() ?? '');
+			throw new Error('net::ERR_CONNECTION_RESET');
+		},
+	];
+	await w.delete(DANA_NOTE);
+	await pass(15 * SECOND);
+	await w.app.vault.create(DANA_NOTE, content);
+	await pass(5 * MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+});
+
+test('deleted on a device that has not sent it itself: it still goes', async () => {
+	const w = await one();
+	await w.close();
+	w.app.local.set('2ofme', JSON.stringify({ account: w.data.account }));
+	w.server.online = false;
+	await w.open();
+	await w.delete(DANA_NOTE);
+	w.server.online = true;
+	await pass(HOUR);
+	assert.equal(w.server.notes.size, 0);
+});
+
+test('a copy of a note is the person\'s own, and stays so when the note is deleted', async () => {
+	const w = await one();
+	await w.app.vault.create('2ofMe/People/Dana private.md', w.file(DANA_NOTE).content + ' and private words');
+	await pass(MINUTE);
+	await w.delete(DANA_NOTE);
+	await pass(HOUR);
+	assert.equal(w.server.notes.size, 0);
+	assert.equal(w.server.requests.some((r) => r.body?.includes('private words')), false);
+});
+
+test('an emptied note that cannot be read does not hold back the other deletes', async () => {
+	const w = new World();
+	w.server.people = [DANA, person('priya-shah')];
+	await w.start();
+	const PRIYA = '2ofMe/People/Priya Shah.md';
+	for (const path of [DANA_NOTE, PRIYA]) await w.write(path, 'Hello');
+	await pass(MINUTE);
+	for (const path of [DANA_NOTE, PRIYA]) await w.write(path, '');
+	await pass(5 * SECOND);
+	const read = w.app.vault.read.bind(w.app.vault);
+	w.app.vault.read = (file) => (file.path === DANA_NOTE ? Promise.reject(new Error('still in iCloud')) : read(file));
+	await pass(MINUTE);
+	assert.deepEqual([...w.server.notes.keys()], ['dana-ortiz']);
+	w.app.vault.read = read;
+	await pass(2 * HOUR);
+	assert.equal(w.server.notes.size, 0);
 });

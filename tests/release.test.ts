@@ -14,8 +14,10 @@ test('the version is the same everywhere, and says which Obsidian it needs', () 
 	if (process.env.RELEASE_TAG) assert.equal(process.env.RELEASE_TAG, manifest.version);
 });
 
-test('it talks to 2ofMe only', () => {
+test('it talks to 2ofMe only, and what is released is what these tests saw', () => {
+	const released = process.env.RELEASE_TAG ? readFileSync('main.js', 'utf8') : null;
 	// Even built where a developer's own server is set.
 	execFileSync(process.execPath, ['esbuild.config.mjs', 'production'], { env: { ...process.env, TWOOFME_SERVER: 'https://elsewhere.example' }, stdio: 'ignore' });
 	assert.deepEqual([...new Set(readFileSync('main.js', 'utf8').match(/https?:\/\/[^/\s'"`]+/g))], ['https://app.get2ofme.com']);
+	if (released !== null) assert.equal(readFileSync('main.js', 'utf8'), released);
 });

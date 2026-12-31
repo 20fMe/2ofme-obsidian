@@ -48,7 +48,7 @@ export class Server {
 	online = true;
 	pageSize = 500;
 	/** What to answer instead, once each, before anything else. */
-	next: (RequestUrlResponse | ((r: RequestUrlParam) => RequestUrlResponse | Promise<RequestUrlResponse> | null))[] = [];
+	next: (RequestUrlResponse | ((r: RequestUrlParam) => RequestUrlResponse | null | Promise<RequestUrlResponse | null>))[] = [];
 	/** Each refresh key works once. */
 	refresh = '';
 	access = '';

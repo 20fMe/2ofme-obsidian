@@ -286,3 +286,70 @@ test('one note that cannot be written stops none of the others', async () => {
 	assert.ok(w.paths().includes('2ofMe/People/Person 006.md'));
 	assert.equal(w.said.at(-1), "Couldn't update Person 001, Person 002, Person 003 and 2 more. Check the Properties at the top.");
 });
+
+test('a company or a list of people the person changed stays theirs', async () => {
+	const w = await new World().start();
+	const set = (path: string, name: string, value: unknown) =>
+		w.app.fileManager.processFrontMatter(w.file(path), (has) => {
+			has[name] = value;
+		});
+	await set(DANA_NOTE, 'Company', '[[Her own firm]]');
+	await set(ACME_NOTE, 'People', ['[[Dana Ortiz]]', 'Someone I met']);
+	w.server.people = [{ ...DANA, company: 'Globex', companyId: null, role: 'CEO' }, person('priya-shah', { company: 'Acme', companyId: 'acme.example' })];
+	await w.sync();
+	assert.equal(w.properties(DANA_NOTE).Company, '[[Her own firm]]');
+	assert.equal(w.properties(DANA_NOTE).Job, 'CEO');
+	assert.deepEqual(w.properties(ACME_NOTE).People, ['[[Dana Ortiz]]', 'Someone I met']);
+});
+
+test('links Obsidian updated after a rename are still kept current', async () => {
+	const w = await new World().start();
+	await w.app.vault.rename(w.file(DANA_NOTE), '2ofMe/People/Dana.md');
+	await w.app.fileManager.processFrontMatter(w.file(ACME_NOTE), (has) => {
+		has.People = ['[[Dana]]'];
+	});
+	w.server.people = [{ ...DANA, company: null, companyId: null }];
+	await w.sync();
+	assert.equal('People' in w.properties(ACME_NOTE), false);
+});
+
+test('a value the person wrote that 2ofMe learns too is still theirs', async () => {
+	const w = new World();
+	w.server.people = [{ ...DANA, phones: [] }];
+	await w.start();
+	await w.app.fileManager.processFrontMatter(w.file(DANA_NOTE), (has) => {
+		has.Phone = '+1 555 0100';
+	});
+	w.server.people = [DANA];
+	await w.sync();
+	w.server.people = [{ ...DANA, phones: ['+1 555 0999'] }];
+	await w.sync();
+	assert.equal(w.properties(DANA_NOTE).Phone, '+1 555 0100');
+});
+
+test('a note Obsidian has not read, and that cannot be read, stops none of the others', async () => {
+	const w = new World();
+	w.server.people = [DANA, person('priya-shah')];
+	await w.start();
+	const read = w.app.vault.cachedRead.bind(w.app.vault);
+	w.app.unread.add(DANA_NOTE);
+	w.app.vault.cachedRead = (file) => (file.path === DANA_NOTE ? Promise.reject(new Error('still in iCloud')) : read(file));
+	w.server.people = [person('priya-shah', { role: 'CEO' })];
+	await w.sync();
+	assert.equal(w.properties('2ofMe/People/Priya Shah.md').Job, 'CEO');
+	assert.equal(w.data.peopleNotes['dana-ortiz']?.path, DANA_NOTE);
+});
+
+test('turned off while notes are being made: it stops there', async () => {
+	const w = await new World().open();
+	await w.signIn();
+	w.server.people = crowd(5);
+	const create = w.app.vault.create.bind(w.app.vault);
+	let made = 0;
+	w.app.vault.create = async (path, content) => {
+		if (++made === 2) await w.close();
+		return create(path, content);
+	};
+	await w.plugin.makeNotes();
+	assert.equal(made, 2);
+});

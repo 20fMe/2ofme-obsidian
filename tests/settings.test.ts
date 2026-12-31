@@ -109,3 +109,19 @@ test('the folder picker offers the vault, and a new name once', async () => {
 	assert.deepEqual(picker.getSuggestions(' Work//New/ '), [{ path: 'Work/New', isNew: true }]);
 	assert.deepEqual(picker.getSuggestions('/'), []);
 });
+
+test('only one of the two folders can move: both stay where they were', async () => {
+	const w = await new World().start();
+	const before = w.paths();
+	const rename = w.app.vault.rename.bind(w.app.vault);
+	w.app.vault.rename = async (file, to) => {
+		if (to === 'Contacts/Companies') throw new Error('Destination file already exists!');
+		return rename(file, to);
+	};
+	await change(w, 'Contacts');
+	assert.deepEqual(w.paths(), before);
+	assert.equal(w.data.folder, '2ofMe');
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+});

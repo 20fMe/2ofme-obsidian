@@ -309,3 +309,83 @@ test('a note whose id was changed while Obsidian is open is not sent as theirs',
 		assert.equal(w.server.notes.size, 0);
 	}
 });
+
+test("another device's settings during a send, and a lost answer: 2ofMe ends with the note as it is", async () => {
+	const w = await new World().start();
+	await w.write(DANA_NOTE, 'A');
+	await pass(MINUTE);
+	const older = w.data;
+	w.server.next = [
+		async (r) => {
+			w.server.notes.set('dana-ortiz', (JSON.parse(r.body ?? '{}') as { text: string }).text);
+			await w.arrives(older);
+			throw new Error('net::ERR_CONNECTION_RESET');
+		},
+	];
+	await w.write(DANA_NOTE, 'B');
+	await pass(5 * SECOND);
+	await w.write(DANA_NOTE, 'A');
+	await pass(5 * MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'A');
+});
+
+test('changed with the same date: Sync now finds it', async () => {
+	const w = await new World().start();
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	await w.close();
+	const file = w.file(DANA_NOTE);
+	file.content = file.content.replace('Hello', 'Howdy'); // as long as before, too
+	await w.open();
+	await w.sync();
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Howdy');
+});
+
+test('Sync now names the notes 2ofMe did not take, and says when a delete is still to go', async () => {
+	const w = await new World().start();
+	await w.write(DANA_NOTE, 'Hello');
+	await w.sync();
+	assert.equal(w.said.at(-1), 'Your notes are up to date.');
+	await w.write(DANA_NOTE, '');
+	await w.sync();
+	assert.match(w.said.at(-1) ?? '', /haven’t gone to 2ofMe yet/);
+	await pass(MINUTE);
+	w.server.next = [];
+	const real = w.server.answer.bind(w.server);
+	w.server.answer = async (r) => (r.method === 'PUT' ? said(400, { error: 'This note is too long.' }) : real(r));
+	await w.write(DANA_NOTE, 'Too long');
+	await w.sync();
+	await w.sync();
+	assert.equal(w.said.at(-1), 'Not sent to 2ofMe: Dana Ortiz.');
+});
+
+test('no room left on the device: notes still go, and syncs still run', async () => {
+	const w = await new World().start();
+	w.app.saveLocalStorage = () => {
+		throw new Error('QuotaExceededError');
+	};
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+	w.server.people = [{ ...DANA, role: 'CEO' }];
+	await pass(2 * HOUR);
+	assert.equal(w.properties(DANA_NOTE).Job, 'CEO');
+	await w.close();
+});
+
+test('turned off while a note is being read, nothing goes', async () => {
+	const w = await new World().start();
+	const read = w.app.vault.read.bind(w.app.vault);
+	w.app.vault.read = async (file) => {
+		const content = await read(file);
+		await w.close();
+		return content;
+	};
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(5 * MINUTE);
+	assert.equal(w.server.asked.some((r) => r.startsWith('PUT')), false);
+	w.app.vault.read = read;
+	await w.open();
+	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+});

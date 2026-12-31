@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mark, TwoOfMeData } from '../src/state';
-import { DANA, DANA_NOTE, HOUR, MINUTE, pass, SECOND, settle, World } from './world';
+import { DANA, DANA_NOTE, HOUR, MINUTE, pass, said, SECOND, settle, World } from './world';
 
 const BLAKE = 'mark-of-blake';
 
@@ -15,7 +15,7 @@ async function alex(): Promise<World> {
 }
 
 function blakes(w: World): Partial<TwoOfMeData> {
-	return { account: BLAKE, peopleNotes: { 'dana-ortiz': { path: DANA_NOTE, wrote: {}, sent: 'what-blake-sent' } } };
+	return { account: BLAKE, peopleNotes: { 'dana-ortiz': { path: DANA_NOTE, wrote: {} } } };
 }
 
 /** Holds the first answer that matches, until it is let go. */
@@ -103,8 +103,7 @@ test("Alex's question about deletes closes when Blake's settings arrive, and del
 	w.windows[0]?.contentEl.button('Delete from 2ofMe').click();
 	await settle();
 	assert.equal(w.device.account, 'mark-of-alex');
-	await w.plugin.save();
-	assert.deepEqual(w.device, { account: BLAKE, toSend: [], gone: [], toDelete: [], seen: {} });
+	assert.equal(Object.keys(w.device.gone).length, 11, 'still to ask, when it is the vault of Alex again');
 	assert.equal(w.server.notes.size, 11);
 });
 
@@ -118,8 +117,7 @@ test("the answer to Alex's delete changes nothing of Blake's", async () => {
 	await w.arrives(blakes(w));
 	go();
 	await settle();
-	await w.plugin.save();
-	assert.equal(w.data.peopleNotes['dana-ortiz']?.sent, 'what-blake-sent');
+	assert.deepEqual(w.data.peopleNotes, blakes(w).peopleNotes);
 });
 
 test('two vaults on one phone, with two accounts: one disconnected leaves the other connected', async () => {
@@ -158,4 +156,90 @@ test('a first download that fails leaves the vault free for another account', as
 	await w.plugin.makeNotes();
 	await w.plugin.disconnect();
 	assert.equal(w.data.account, '');
+});
+
+test("Blake's settings arrive in Alex's vault, with both signed in and a connection: nothing is asked, read or written until someone signs in", async () => {
+	const w = await alex();
+	const { content } = w.file(DANA_NOTE);
+	await w.arrives({ ...blakes(w), madeFor: 3 });
+	w.server.requests = [];
+	await w.write(DANA_NOTE, "Alex's words");
+	const now = w.file(DANA_NOTE).content;
+	await w.plugin.syncNow();
+	await pass(3 * HOUR);
+	assert.deepEqual(w.server.requests, []);
+	assert.equal(w.file(DANA_NOTE).content, now);
+	assert.notEqual(now, content);
+});
+
+test("Alex's settings come back: what was waiting goes, to Alex", async () => {
+	const w = await alex();
+	const alexs = w.data;
+	await w.write(DANA_NOTE, "Alex's words");
+	await w.arrives(blakes(w));
+	await pass(MINUTE);
+	await w.arrives(alexs);
+	await pass(2 * HOUR);
+	assert.equal(w.server.notes.get('dana-ortiz'), "Alex's words");
+});
+
+test("Blake's settings arrive while Alex's text is on its way out, or the keys are renewed: Blake's keys are never used", async () => {
+	for (const what of [/PUT/, /token/]) {
+		const w = await alex();
+		if (what.source === 'token') await pass(2 * HOUR);
+		w.server.requests = [];
+		if (what.source === 'token') w.server.access = 'expired';
+		const go = hold(w, what);
+		await w.write(DANA_NOTE, "Alex's words");
+		await pass(5 * SECOND);
+		await w.arrives(blakes(w));
+		go();
+		await pass(MINUTE);
+		assert.equal(w.server.requests.some((r) => r.headers['X-2ofMe-Account'] === BLAKE), false);
+	}
+});
+
+test('a copied vault, on a phone that keeps one storage for all of them, asks nothing until someone connects it', async () => {
+	const a = await new World().start();
+	const b = new World();
+	b.app.secrets = a.app.secrets;
+	b.server = a.server;
+	b.app.dataJson = a.app.dataJson;
+	await b.app.vault.createFolder('2ofMe');
+	await b.app.vault.createFolder('2ofMe/People');
+	await b.app.vault.create(DANA_NOTE, a.file(DANA_NOTE).content + 'Words of this vault');
+	b.server.requests = [];
+	await b.open();
+	await pass(2 * HOUR);
+	assert.deepEqual(b.server.requests, []);
+	assert.equal(b.plugin.api.connected, false);
+});
+
+test("Alex disconnects during the first download, and Blake connects: none of Alex's people are written", async () => {
+	const w = await new World().open();
+	await w.signIn();
+	const go = hold(w, /GET .*people/);
+	void w.plugin.makeNotes();
+	await settle();
+	await w.plugin.disconnect();
+	w.server.account = BLAKE;
+	await w.signIn();
+	assert.equal(w.data.account, BLAKE);
+	go();
+	await pass(MINUTE);
+	assert.deepEqual(w.paths(), []);
+	assert.equal(w.data.madeFor, 0);
+});
+
+test("2ofMe asked Alex to wait: Blake doesn't", async () => {
+	const w = await alex();
+	w.server.next = [said(429, {}, { 'retry-after': '3000' })];
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(5 * SECOND);
+	w.server.account = BLAKE;
+	await w.arrives({ ...blakes(w), madeFor: 3 });
+	await w.signIn();
+	await w.write(DANA_NOTE, "Blake's words");
+	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), "Blake's words");
 });

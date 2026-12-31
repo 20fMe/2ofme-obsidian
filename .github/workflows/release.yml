@@ -21,10 +21,12 @@ jobs:
                   package-manager-cache: false # what is published is built from nothing kept
             - run: npm ci --ignore-scripts
             - run: npm run lint
-            - run: npm test
+            - run: npm run build
+            - run: sha256sum main.js manifest.json styles.css > built.txt
+            - run: npm test # it reads the main.js just built
               env:
                   RELEASE_TAG: ${{ github.ref_name }}
-            - run: npm run build
+            - run: sha256sum --check built.txt
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
               with:
                   name: plugin

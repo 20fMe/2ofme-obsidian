@@ -95,6 +95,7 @@ export class Vault extends Events {
 		if (/[\\:*?"<>|]/.test(path)) throw new Error('File name cannot contain any of the following characters: \\ : * ? " < > |');
 		const file = new TFile(path);
 		file.content = content;
+		file.stat.size = content.length;
 		this.add(file);
 		this.trigger('create', file);
 		return file;
@@ -108,6 +109,7 @@ export class Vault extends Events {
 	}
 	async modify(file: TFile, content: string) {
 		file.content = content;
+		file.stat.size = content.length;
 		file.stat.mtime = Date.now();
 		this.trigger('modify', file);
 	}
@@ -137,7 +139,7 @@ export class App {
 		getSecret: (id: string) => this.secrets.get(id) ?? null,
 		setSecret: (id: string, secret: string) => void this.secrets.set(id, secret),
 	};
-	metadataCache = {
+	metadataCache = Object.assign(new Events(), {
 		getFileCache: (file: TFile): { frontmatter?: Record<string, unknown> } | null => {
 			if (this.unread.has(file.path)) return null;
 			const info = getFrontMatterInfo(file.content);
@@ -150,7 +152,17 @@ export class App {
 		},
 		fileToLinktext: (file: TFile, _from: string, _omit?: boolean) =>
 			this.vault.getMarkdownFiles().filter((f) => f.basename === file.basename).length > 1 ? file.path.replace(/\.md$/, '') : file.basename,
-	};
+		getFirstLinkpathDest: (link: string, _from: string): TFile | null =>
+			this.vault.getFileByPath(`${link}.md`) ?? this.vault.getMarkdownFiles().find((f) => f.basename === link) ?? null,
+	});
+	constructor() {
+		// Obsidian reads a note again after each change.
+		for (const what of ['create', 'modify']) {
+			this.vault.on(what, (file: TAbstractFile) => {
+				if (file instanceof TFile) this.metadataCache.trigger('changed', file, file.content);
+			});
+		}
+	}
 	/** Kept on this device only: it doesn't travel with the vault. */
 	local = new Map<string, string>();
 	loadLocalStorage(key: string): unknown {
@@ -403,7 +415,12 @@ export function debounce(run: () => unknown, wait: number, again: boolean) {
 			run();
 		}, wait);
 	};
-	return Object.assign(later, { cancel });
+	const now = () => {
+		if (timer === undefined) return;
+		cancel();
+		run();
+	};
+	return Object.assign(later, { cancel, run: now });
 }
 
 export const Platform = { isMobile: false };

@@ -1,13 +1,15 @@
 import { App, getFrontMatterInfo, normalizePath, parseYaml, stringifyYaml, TFile, TFolder } from 'obsidian';
 import { Company, Person } from './api';
-import { mark, NoteState, TwoOfMeData } from './state';
+import { add, mark, NoteState, ThisDevice, TwoOfMeData } from './state';
 
 /** The Property that says whose note this is. */
 export const ID = '2ofMe ID';
-/** Links between the plugin's own notes. Obsidian rewrites them when a note is renamed. */
-const LINKS = ['Company', 'People'];
-
-type Properties = Record<string, string | string[] | null>;
+/** What a Property says, and for a link to the plugin's own notes, whose: a renamed note is still the same link. */
+interface Wanted {
+	value: string | string[] | null;
+	means?: string[];
+}
+type Properties = Record<string, Wanted>;
 
 /** The settings changed while a sync was running: what it read may be for other notes. */
 export class Changed extends Error {}
@@ -38,13 +40,24 @@ function same(a: unknown, b: unknown): boolean {
 	return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Whose note the text says it is: '' for nobody's, null when its Properties can't be read. */
+function idIn(content: string): string | null {
+	const info = getFrontMatterInfo(content);
+	if (!info.exists) return '';
+	try {
+		const id = (parseYaml(info.frontmatter) as Record<string, unknown> | null)?.[ID];
+		return typeof id === 'string' ? id : '';
+	} catch {
+		return null;
+	}
+}
+
 /** The notes the plugin makes in the vault: found by their id, wherever they were moved or renamed in its two folders. */
 export class Notes {
 	constructor(
 		private readonly app: App,
 		private readonly data: () => TwoOfMeData,
-		/** A person's note is here that wasn't: new to this device, or deleted and put back. */
-		private readonly back: (id: string) => void,
+		private readonly device: () => ThisDevice,
 	) {}
 
 	private at(note: NoteState | undefined, folder: string): TFile | null {
@@ -62,42 +75,57 @@ export class Notes {
 
 	/** What is written in a person's note under its Properties. Null when the file doesn't say it is theirs. */
 	async text(id: string, file: TFile): Promise<string | null> {
+		const data = this.data();
 		const content = await this.app.vault.read(file);
-		const info = getFrontMatterInfo(content);
-		if (!info.exists) return null;
-		try {
-			if ((parseYaml(info.frontmatter) as Record<string, unknown> | null)?.[ID] !== id) return null;
-		} catch {
-			return null;
-		}
-		return content.slice(info.contentStart).replace(/^(?:[ \t]*\r?\n)+|\s+$/g, '');
+		const says = idIn(content);
+		// Its id was taken out, or another file took its place: it is the person's own now.
+		if (says !== null && says !== id && this.data() === data && data.peopleNotes[id]?.path === file.path) data.peopleNotes[id].path = '';
+		if (says !== id) return null;
+		return content.slice(getFrontMatterInfo(content).contentStart).replace(/^(?:[ \t]*\r?\n)+|\s+$/g, '');
 	}
 
-	/** Whose note a file says it is: '' for nobody's, null when its Properties can't be read. */
+	/** Whose note a file says it is: '' for nobody's, null when it can't be told. */
 	private async idOf(file: TFile): Promise<string | null> {
-		let properties: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter;
-		if (!properties) {
-			// Obsidian hasn't read this note yet, or can't. Missing it here would make a second one.
-			const info = getFrontMatterInfo(await this.app.vault.cachedRead(file));
-			try {
-				properties = info.exists ? parseYaml(info.frontmatter) : null;
-			} catch {
-				return null;
-			}
+		const cached = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		if (cached) return typeof cached[ID] === 'string' ? cached[ID] : '';
+		// Obsidian hasn't read this note yet, or can't. Missing it here would make a second one.
+		try {
+			return idIn(await this.app.vault.cachedRead(file));
+		} catch {
+			return null; // such as a file still in iCloud
 		}
-		const id = (properties as Record<string, unknown> | null)?.[ID];
-		return typeof id === 'string' ? id : '';
+	}
+
+	/** Everyone a note in the vault says it is about, wherever it is: a note moved away is not a deleted one. */
+	everyone(): Set<string> {
+		const { copies } = this.device();
+		const ids = new Set<string>();
+		for (const file of this.app.vault.getMarkdownFiles()) {
+			const id: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.[ID];
+			if (typeof id === 'string' && !copies.includes(file.path)) ids.add(id);
+		}
+		return ids;
+	}
+
+	/** Obsidian read a note again. Its id was taken out, or another file took its place: it is the person's own now. */
+	reread(file: TFile, content: string): void {
+		const says = idIn(content);
+		if (says === null) return;
+		const data = this.data();
+		for (const notes of [data.peopleNotes, data.companyNotes]) {
+			for (const id in notes) if (notes[id]?.path === file.path && says !== id) notes[id].path = '';
+		}
 	}
 
 	/** Finds the plugin's notes again: moved while Obsidian was closed, put back, or made on another device. */
 	async find(): Promise<void> {
 		const data = this.data();
+		const device = this.device();
 		const kinds: [string, Record<string, NoteState>][] = [
 			[peopleFolder(data), data.peopleNotes],
 			[companiesFolder(data), data.companyNotes],
 		];
 		for (const [folder, notes] of kinds) {
-			// Another file took the place of a note, or its id was taken out: it is the person's own now.
 			for (const [id, note] of Object.entries(notes)) {
 				const file = this.at(note, folder);
 				const says = file && (await this.idOf(file));
@@ -105,6 +133,7 @@ export class Notes {
 				if (says !== null && says !== id) note.path = '';
 			}
 		}
+		device.copies = device.copies.filter((path) => this.app.vault.getFileByPath(path));
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const kind = kinds.find(([folder]) => inside(file.path, folder));
 			if (!kind) continue;
@@ -113,13 +142,21 @@ export class Notes {
 			if (this.data() !== data) return;
 			if (!id) continue;
 			const known = notes[id];
-			if (known && this.at(known, folder) && known.path !== file.path) continue; // a copy: the first one is the note
-			const isNew = !known || known.deleted || !known.path;
+			if (known?.path === file.path && !known.deleted) continue;
+			if (known && known.path !== file.path && this.at(known, folder)) {
+				add(device.copies, file.path); // a duplicate, and it stays one when the note goes
+				continue;
+			}
+			if (device.copies.includes(file.path)) continue;
 			if (known) {
 				known.path = file.path;
 				delete known.deleted;
 			} else notes[id] = { path: file.path, wrote: {} };
-			if (isNew && notes === data.peopleNotes) this.back(id);
+			if (notes === data.peopleNotes) {
+				delete device.gone[id];
+				delete device.toDelete[id];
+				add(device.toSend, id);
+			}
 		}
 	}
 
@@ -150,6 +187,7 @@ export class Notes {
 			try {
 				await work();
 			} catch {
+				if (this.data() !== data) throw new Changed();
 				failed.push(name); // such as Properties that aren't valid YAML: they are left as they are
 			}
 		};
@@ -172,6 +210,7 @@ export class Notes {
 			const known = notes[id];
 			if (known && (!again || this.app.vault.getFileByPath(known.path))) return;
 			await this.folder(folder);
+			if (this.data() !== data) return;
 			const path = freePath(folder, name);
 			await this.app.vault.create(path, `---\n${stringifyYaml({ [ID]: id })}---\n`);
 			notes[id] = { path, wrote: {} };
@@ -179,64 +218,87 @@ export class Notes {
 		for (const c of companies) await each(c.name, () => make(c.company, c.name, companiesFolder(data), data.companyNotes));
 		for (const p of people) await each(p.name, () => make(p.person, p.name, peopleFolder(data), data.peopleNotes));
 
+		const whose = new Map<string, string>();
+		for (const notes of [data.peopleNotes, data.companyNotes]) for (const [id, note] of Object.entries(notes)) if (note.path) whose.set(note.path, id);
+
 		const team = new Map<string, Person[]>();
 		for (const p of people) {
-			if (p.companyId) team.set(p.companyId, [...(team.get(p.companyId) ?? []), p]);
+			if (p.companyId) {
+				const members = team.get(p.companyId);
+				if (members) members.push(p);
+				else team.set(p.companyId, [p]);
+			}
 			const note = data.peopleNotes[p.person];
 			const file = this.person(note);
 			if (!note || !file) continue;
 			const company = p.companyId ? this.company(data.companyNotes[p.companyId]) : null;
 			await each(file.basename, () =>
 				this.fill(p.person, file, note, {
-					Job: p.role,
-					Company: p.company && this.link(company, file.path, p.company),
-					Email: p.emails[0] ?? null,
-					Phone: p.phones[0] ?? null,
-					LinkedIn: p.linkedin,
-					'Last talked': p.lastTalked,
-				}),
+					Job: { value: p.role },
+					Company: {
+						value: p.company && this.link(company, file.path, p.company),
+						means: [(company && p.companyId) ?? p.company ?? ''],
+					},
+					Email: { value: p.emails[0] ?? null },
+					Phone: { value: p.phones[0] ?? null },
+					LinkedIn: { value: p.linkedin },
+					'Last talked': { value: p.lastTalked },
+				}, whose),
 			);
 		}
 		for (const c of companies) {
 			const note = data.companyNotes[c.company];
 			const file = this.company(note);
 			if (!note || !file) continue;
-			const members = (team.get(c.company) ?? []).map((p) =>
-				this.link(this.person(data.peopleNotes[p.person]), file.path, p.name),
-			);
+			const members = (team.get(c.company) ?? []).map((p) => ({ p, file: this.person(data.peopleNotes[p.person]) }));
 			await each(file.basename, () =>
 				this.fill(c.company, file, note, {
-					Website: c.website,
-					Industry: c.industry,
-					Size: c.size,
-					People: members.length ? members : null,
-				}),
+					Website: { value: c.website },
+					Industry: { value: c.industry },
+					Size: { value: c.size },
+					People: {
+						value: members.length ? members.map((m) => this.link(m.file, file.path, m.p.name)) : null,
+						means: members.map((m) => (m.file ? m.p.person : m.p.name)),
+					},
+				}, whose),
 			);
 		}
 		return failed;
 	}
 
+	/** Whose notes a Property's links are, by id. A name that leads to none of the plugin's notes stays a name. */
+	private means(value: unknown, from: string, whose: Map<string, string>): string[] {
+		return (Array.isArray(value) ? value : [value]).map((one) => {
+			const target = /^\[\[([^\]|]+)/.exec(String(one))?.[1];
+			const file = target && this.app.metadataCache.getFirstLinkpathDest(target, from);
+			return (file && whose.get(file.path)) || String(one);
+		});
+	}
+
 	/** Writes only what changed, and only where nothing is, or what the plugin itself wrote still is. */
-	private async fill(id: string, file: TFile, note: NoteState, wanted: Properties): Promise<void> {
+	private async fill(id: string, file: TFile, note: NoteState, wanted: Properties, whose: Map<string, string>): Promise<void> {
+		const data = this.data();
+		// A link is still the plugin's when it leads to the same note, or when a rename left it as it was written.
+		const wrote = (key: string, value: unknown) =>
+			(note.wrote[key]?.split(' ') ?? []).some((m) => m === mark(value) || (wanted[key]?.means && m === mark(this.means(value, file.path, whose))));
 		const ours = (has: Record<string, unknown>, key: string) =>
-			has[key] === undefined ||
-			has[key] === null ||
-			has[key] === '' ||
-			(key in note.wrote && (LINKS.includes(key) || note.wrote[key] === mark(has[key])));
+			has[key] === undefined || has[key] === null || has[key] === '' || wrote(key, has[key]);
 		const changes = (has: Record<string, unknown>, key: string) =>
-			ours(has, key) && (wanted[key] ? !same(has[key], wanted[key]) : key in has && key in note.wrote);
+			ours(has, key) && (wanted[key]?.value ? !same(has[key], wanted[key].value) : key in has && key in note.wrote);
 		const keys = Object.keys(wanted);
 		const isNew = Object.keys(note.wrote).length === 0;
 		const cached = this.app.metadataCache.getFileCache(file)?.frontmatter;
 		if (cached && cached[ID] !== id) return;
 		let now = cached ?? {};
+		const written = new Set<string>();
 		if (!cached || keys.some((key) => changes(now, key))) {
 			await this.app.fileManager.processFrontMatter(file, (has: Record<string, unknown>) => {
-				if (has[ID] !== id) throw new Error('Not this note');
+				if (has[ID] !== id || this.data() !== data) throw new Error('Not this note');
 				for (const key of keys) {
 					if (!changes(has, key)) continue;
-					if (wanted[key]) has[key] = wanted[key];
+					if (wanted[key]?.value) has[key] = wanted[key].value;
 					else delete has[key];
+					written.add(key);
 				}
 				// The id reads as the last line, under what a person looks for.
 				if (isNew) {
@@ -246,9 +308,10 @@ export class Notes {
 				now = { ...has };
 			});
 		}
-		for (const key of keys) {
-			if (wanted[key] && same(now[key], wanted[key])) note.wrote[key] = mark(wanted[key]);
-			else if (!wanted[key] && !(key in now)) delete note.wrote[key];
+		for (const [key, { value, means }] of Object.entries(wanted)) {
+			// A note found again, whose settings are gone: what is the same as in 2ofMe came from there.
+			if (value && (written.has(key) || key in note.wrote || isNew) && same(now[key], value)) note.wrote[key] = means ? `${mark(value)} ${mark(means)}` : mark(value);
+			else if (!value && !(key in now)) delete note.wrote[key];
 		}
 	}
 
