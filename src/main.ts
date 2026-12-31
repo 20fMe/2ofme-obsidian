@@ -535,6 +535,7 @@ export default class TwoOfMePlugin extends Plugin {
 		const { file, text, now, seen } = found;
 		const known = this.text(id, device);
 		const before = known.sent;
+		const wasKept = this.data.peopleNotes[id]?.kept;
 		known.sent = UNSURE; // until 2ofMe says it has it
 		this.keep();
 		try {
@@ -544,7 +545,7 @@ export default class TwoOfMePlugin extends Plugin {
 			delete known.refused;
 			delete known.unknown;
 			const note = this.data.peopleNotes[id];
-			if (note?.kept && this.on(device)) {
+			if (wasKept && note?.kept && this.on(device)) {
 				delete note.kept; // 2ofMe has this text now
 				this.saveSoon();
 			}
@@ -565,6 +566,7 @@ export default class TwoOfMePlugin extends Plugin {
 	// Deleted, moved and renamed
 
 	private deleted(file: TAbstractFile): void {
+		if (this.mine) this.data.copies.remove(file.path); // another note can take that name
 		const id = this.personOf(file);
 		const note = id && this.data.peopleNotes[id];
 		if (id && note) {
@@ -618,19 +620,24 @@ export default class TwoOfMePlugin extends Plugin {
 				this.askThenDelete();
 				return;
 			}
-			// Notes still being written in wait for their own time, unless they were emptied with many others.
-			const open: string[] = [];
-			for (const id of this.timers.keys()) {
-				if (this.data !== data || !this.on(device)) break;
-				if (device.texts[id]?.sent && (await this.isGone(id, 'emptied', new Set()).catch(() => false))) open.push(id);
-			}
-			if (new Set([...Object.keys(device.gone), ...open]).size > ASK_ABOVE) for (const id of open) device.gone[id] ??= 'emptied';
 			const everyone = this.notes.everyone();
 			for (const [id, how] of Object.entries(device.gone)) {
 				const gone = await this.isGone(id, how, everyone).catch(() => null); // can't be read: the next sync looks again
 				if (this.data !== data || this.closed) break;
 				if (gone) ids.push(id);
 				else if (gone === false) delete device.gone[id];
+			}
+			// Notes still being written in wait for their own time, unless they were emptied with many others.
+			const open: string[] = [];
+			for (const id of this.timers.keys()) {
+				if (this.data !== data || !this.on(device)) break;
+				if (device.texts[id]?.sent && (await this.isGone(id, 'emptied', new Set()).catch(() => false))) open.push(id);
+			}
+			if (new Set([...ids, ...open]).size > ASK_ABOVE) {
+				for (const id of open) {
+					device.gone[id] ??= 'emptied';
+					add(ids, id);
+				}
 			}
 		} catch (e) {
 			console.error('2ofMe: the deleted notes could not be looked at', e);

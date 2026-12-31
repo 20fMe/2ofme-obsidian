@@ -630,3 +630,54 @@ test('an open note being rewritten keeps its own two minutes, whatever else is d
 	assert.equal(w.server.notes.get('dana-ortiz'), 'Rewritten');
 	assert.equal(deletes(w), 1);
 });
+
+test('a duplicate deleted, and the note renamed to its name by another program: the note is still theirs', async () => {
+	const w = await one();
+	const { content } = w.file(DANA_NOTE);
+	await w.app.vault.create('2ofMe/People/Dana private.md', content);
+	await pass(MINUTE);
+	await w.delete('2ofMe/People/Dana private.md');
+	await pass(5 * MINUTE);
+	await w.delete(DANA_NOTE);
+	await w.app.vault.create('2ofMe/People/Dana private.md', content);
+	await pass(HOUR);
+	assert.equal(deletes(w), 0);
+	await w.write('2ofMe/People/Dana private.md', 'Still sent');
+	await pass(5 * MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Still sent');
+});
+
+test('ten emptied and given back their text do not count with an open one being rewritten', async () => {
+	const w = new World();
+	w.server.people = crowd(11);
+	await w.start();
+	const notes = w.paths().filter((p) => p.includes('Person'));
+	for (const path of notes) await w.write(path, 'Hello');
+	await pass(MINUTE);
+	const [last = '', ...ten] = notes;
+	for (const path of ten) await w.write(path, '');
+	await pass(5 * SECOND);
+	for (const path of ten) await w.write(path, 'Hello');
+	await pass(40 * SECOND);
+	w.app.show(w.file(last));
+	await w.write(last, '');
+	await pass(50 * SECOND);
+	assert.equal(w.server.notes.size, 11);
+	assert.equal(w.windows.length, 0);
+});
+
+test('Keep, said while a send is on its way, still holds', async () => {
+	const w = await one();
+	const { peopleNotes } = w.data;
+	w.server.next = [
+		async () => {
+			await w.arrives({ peopleNotes: { 'dana-ortiz': { path: '', wrote: {}, ...peopleNotes['dana-ortiz'], kept: true } } });
+			return null;
+		},
+	];
+	await w.write(DANA_NOTE, 'Hello again');
+	await pass(MINUTE);
+	await w.write(DANA_NOTE, '');
+	await pass(HOUR);
+	assert.equal(deletes(w), 0);
+});
