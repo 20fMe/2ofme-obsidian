@@ -60,6 +60,7 @@ More: [what is sent, and what deleting does](docs/user-guide.md#what-goes-to-2of
 | Run it on my computer | [Run it](CONTRIBUTING.md#run-it) |
 | Understand the code | [How the code is organized](CONTRIBUTING.md#how-the-code-is-organized) |
 | Change something | [Make a change](CONTRIBUTING.md#make-a-change) |
+| Report a security problem | [Privately](SECURITY.md), never in an issue |
 | Report a bug | [Issues](https://github.com/20fMe/2ofme-obsidian/issues). They are public: leave out names, contact details and your notes |
 
 [MIT license](LICENSE)
