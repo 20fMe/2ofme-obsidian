@@ -1,5 +1,8 @@
 # 2ofMe for Obsidian
 
+[![Checks: build, tests, library vulnerabilities and secrets](https://github.com/20fMe/2ofme-obsidian/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/20fMe/2ofme-obsidian/actions/workflows/checks.yml?query=branch%3Amain)
+[![CodeQL: security scan of the code](https://github.com/20fMe/2ofme-obsidian/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/20fMe/2ofme-obsidian/actions/workflows/github-code-scanning/codeql?query=branch%3Amain)
+
 Your contacts from [2ofMe](https://get2ofme.com), in Obsidian: a list of everyone, and a note for each person. What you write in a note goes to 2ofMe, and makes that person's brief better.
 
 2ofMe is an app that keeps track of the people you know, from your email, calendar and messages. The plugin is free, and needs a 2ofMe account.
