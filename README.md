@@ -63,6 +63,7 @@ More: [what is sent, and what deleting does](docs/user-guide.md#what-goes-to-2of
 | Run it on my computer | [Run it](CONTRIBUTING.md#run-it) |
 | Understand the code | [How the code is organized](CONTRIBUTING.md#how-the-code-is-organized) |
 | Change something | [Make a change](CONTRIBUTING.md#make-a-change) |
+| See what is planned | [Roadmap](ROADMAP.md) |
 | Know who decides, and how | [Who decides](GOVERNANCE.md) |
 | See how notes and contacts are protected | [Security design](docs/security-design.md) |
 | Report a security problem | [Privately](SECURITY.md), never in an issue |
