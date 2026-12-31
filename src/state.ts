@@ -11,7 +11,7 @@ export interface NoteState {
 	wrote: Record<string, string>;
 	/** Deleted in Obsidian, so it isn't made again at the next sync. */
 	deleted?: boolean;
-	/** Deleted in Obsidian, and the answer was to keep it in 2ofMe: another device doesn't delete it either. */
+	/** Deleted or emptied, and the answer was to keep it in 2ofMe: no device deletes it, until a new text is sent. */
 	kept?: boolean;
 }
 

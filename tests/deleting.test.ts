@@ -557,7 +557,7 @@ test('moved out by another program, and Obsidian has not read it yet: it waits, 
 	await w.delete(DANA_NOTE);
 	w.app.unread.add('Dana.md');
 	await w.app.vault.create('Dana.md', content);
-	await pass(3 * MINUTE);
+	await pass(2 * HOUR);
 	assert.equal(deletes(w), 0);
 	w.app.unread.clear();
 	await pass(HOUR);
@@ -569,8 +569,64 @@ test('its id taken out, then older settings, then deleted: 2ofMe keeps the note'
 	const older = w.data;
 	await w.app.vault.modify(w.file(DANA_NOTE), 'Mine now');
 	await w.arrives(older);
-	await pass(5 * SECOND);
 	await w.delete(DANA_NOTE);
 	await pass(HOUR);
 	assert.equal(deletes(w), 0);
+});
+
+test('settings that name a copy arrive before the copy does: its words never go', async () => {
+	const w = await one();
+	const { content } = w.file(DANA_NOTE);
+	await w.arrives({ copies: ['2ofMe/People/Dana private.md'] });
+	await w.delete(DANA_NOTE);
+	await pass(5 * MINUTE);
+	await w.arrives({ copies: [] }); // and an older one after
+	await w.app.vault.create('2ofMe/People/Dana private.md', content + ' and private words');
+	await pass(2 * HOUR);
+	assert.equal(w.server.requests.some((r) => r.body?.includes('private words')), false);
+});
+
+test('Keep, said on another device, holds while its files are still here, and for emptied ones', async () => {
+	for (const what of ['deleted', 'emptied']) {
+		const w = await one();
+		const { peopleNotes } = w.data;
+		await w.arrives({ peopleNotes: { 'dana-ortiz': { path: '', wrote: {}, ...peopleNotes['dana-ortiz'], deleted: true, kept: true } } });
+		await pass(MINUTE);
+		if (what === 'deleted') await w.delete(DANA_NOTE);
+		else await w.write(DANA_NOTE, '');
+		await pass(HOUR);
+		assert.equal(deletes(w), 0, what);
+		assert.equal(w.server.notes.get('dana-ortiz'), 'Hello');
+	}
+});
+
+test('kept, then written in again and deleted: the new text goes from 2ofMe', async () => {
+	const w = await one();
+	const { peopleNotes } = w.data;
+	await w.arrives({ peopleNotes: { 'dana-ortiz': { path: '', wrote: {}, ...peopleNotes['dana-ortiz'], kept: true } } });
+	await w.write(DANA_NOTE, 'New words');
+	await pass(MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'New words');
+	await w.delete(DANA_NOTE);
+	await pass(5 * MINUTE);
+	assert.equal(w.server.notes.size, 0);
+});
+
+test('an open note being rewritten keeps its own two minutes, whatever else is deleted', async () => {
+	const w = new World();
+	w.server.people = [DANA, person('priya-shah')];
+	await w.start();
+	const PRIYA = '2ofMe/People/Priya Shah.md';
+	for (const path of [DANA_NOTE, PRIYA]) await w.write(path, 'Hello');
+	await pass(MINUTE);
+	w.app.show(w.file(DANA_NOTE));
+	await w.delete(PRIYA);
+	await pass(55 * SECOND);
+	await w.write(DANA_NOTE, '');
+	await pass(30 * SECOND);
+	assert.deepEqual([...w.server.notes.keys()], ['dana-ortiz']);
+	await w.write(DANA_NOTE, 'Rewritten');
+	await pass(5 * MINUTE);
+	assert.equal(w.server.notes.get('dana-ortiz'), 'Rewritten');
+	assert.equal(deletes(w), 1);
 });

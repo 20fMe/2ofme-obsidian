@@ -46,8 +46,6 @@ export default class TwoOfMePlugin extends Plugin {
 	private question: DeleteModal | null = null;
 	private open: string | null = null;
 	private toldSignedOut = false;
-	/** How often a delete waited for Obsidian to read the vault. */
-	private waits = 0;
 	/** People whose note's Properties can't be read: its text stays here. */
 	private readonly unreadable = new Set<string>();
 	private closed = false;
@@ -56,9 +54,11 @@ export default class TwoOfMePlugin extends Plugin {
 		addLogo();
 		this.data = await this.read();
 		this.device = loadDevice(this.app);
+		// The plugin was uninstalled, which forgets whose vault it is.
+		if ((await this.loadData()) === null) this.device.begun = false;
 		this.api = new TwoOfMeApi(
 			this.app,
-			() => this.data.account,
+			() => this.data.account || (this.device.begun ? this.device.account : ''),
 			() => (this.mine && this.device.signedIn ? this.data.account : ''),
 		);
 		this.notes = new Notes(
@@ -78,7 +78,10 @@ export default class TwoOfMePlugin extends Plugin {
 		// Obsidian says "created" for every note while it opens, so listen once it is ready.
 		this.app.workspace.onLayoutReady(() => {
 			if (this.closed) return;
-			this.registerEvent(this.app.vault.on('create', () => this.lookAgain()));
+			this.registerEvent(this.app.vault.on('create', (file) => {
+					if (file instanceof TFile && file.extension === 'md') this.notes.arrived.add(file.path);
+					this.lookAgain();
+				}));
 			this.registerEvent(this.app.vault.on('modify', (file) => this.changed(file)));
 			this.registerEvent(this.app.metadataCache.on('changed', (file, content) => this.notes.reread(file, content)));
 			this.registerEvent(this.app.vault.on('delete', (file) => this.deleted(file)));
@@ -135,12 +138,14 @@ export default class TwoOfMePlugin extends Plugin {
 	async onExternalSettingsChange() {
 		const data = await this.read();
 		if (this.closed) return;
+		const before = this.data;
 		// What waits here for the account of before stays, until someone signs in with the other one.
-		if (data.account !== this.data.account) {
+		if (data.account !== before.account) {
 			this.api.halt();
 			this.leave();
-		}
+		} else for (const path of before.copies) add(data.copies, path); // once known as a duplicate, always one
 		this.data = data;
+		if (data.account === before.account) this.notes.stillAway(before);
 		this.lookAgain(); // an older one can say a note is where it no longer is
 		this.open = this.personOf(this.app.workspace.getActiveFile());
 		this.settingTab.refresh();
@@ -205,17 +210,19 @@ export default class TwoOfMePlugin extends Plugin {
 
 	private async connected(params: Record<string, string>): Promise<void> {
 		try {
-			await this.api.finishSignIn(params, async (account) => {
+			await this.api.finishSignIn(params, async (account, still) => {
 				const before = { account: this.data.account, device: this.device, signedIn: this.device.signedIn };
 				this.own(account);
 				const { data } = this;
 				try {
 					await this.saveData(data);
+					if (this.data !== data || !still()) throw new Refused(400, 'Press Connect again.');
 				} catch (e) {
-					// Not written: not theirs, and what waited for the account of before still waits.
-					if (this.data === data) data.account = before.account;
+					// Not theirs, and what waited for the account of before still waits.
 					this.device = before.device;
 					this.device.signedIn = before.signedIn;
+					if (this.data === data) data.account = before.account;
+					await this.save().catch(() => undefined);
 					throw e;
 				}
 				this.keep();
@@ -458,11 +465,12 @@ export default class TwoOfMePlugin extends Plugin {
 
 	/** Whether it is gone from the People folder, and from the vault. */
 	private async isGone(id: string, how: Gone, everyone: Set<string>): Promise<boolean> {
-		const file = this.notes.person(this.data.peopleNotes[id]);
-		if (file) return (await this.notes.text(id, file)) === '';
 		const note = this.data.peopleNotes[id];
-		// Another device says so: kept in 2ofMe, or moved out of the folder and not here yet.
-		if (note?.kept || (note?.path && !inside(note.path, peopleFolder(this.data)))) return false;
+		if (note?.kept) return false;
+		const file = this.notes.person(note);
+		if (file) return (await this.notes.text(id, file)) === '';
+		// Another device moved it out of the folder, and it is not here yet.
+		if (note?.path && !inside(note.path, peopleFolder(this.data))) return false;
 		return how === 'deleted' && !everyone.has(id);
 	}
 
@@ -535,6 +543,11 @@ export default class TwoOfMePlugin extends Plugin {
 			known.sentAt = Date.now();
 			delete known.refused;
 			delete known.unknown;
+			const note = this.data.peopleNotes[id];
+			if (note?.kept && this.on(device)) {
+				delete note.kept; // 2ofMe has this text now
+				this.saveSoon();
+			}
 		} catch (e) {
 			if (!(e instanceof Refused)) throw e;
 			if (before) known.sent = before;
@@ -601,16 +614,17 @@ export default class TwoOfMePlugin extends Plugin {
 		const ids: string[] = [];
 		try {
 			await this.notes.find(); // one that is back, or was only moved, is not deleted
-			if (this.notes.reading && ++this.waits <= 10) {
+			if (this.notes.reading) {
 				this.askThenDelete();
 				return;
 			}
-			this.waits = 0;
-			// The note open right now waits longer to be sent. Emptied with the others, it counts with them.
+			// Notes still being written in wait for their own time, unless they were emptied with many others.
+			const open: string[] = [];
 			for (const id of this.timers.keys()) {
 				if (this.data !== data || !this.on(device)) break;
-				if (device.texts[id]?.sent && (await this.isGone(id, 'emptied', new Set()).catch(() => false))) device.gone[id] ??= 'emptied';
+				if (device.texts[id]?.sent && (await this.isGone(id, 'emptied', new Set()).catch(() => false))) open.push(id);
 			}
+			if (new Set([...Object.keys(device.gone), ...open]).size > ASK_ABOVE) for (const id of open) device.gone[id] ??= 'emptied';
 			const everyone = this.notes.everyone();
 			for (const [id, how] of Object.entries(device.gone)) {
 				const gone = await this.isGone(id, how, everyone).catch(() => null); // can't be read: the next sync looks again

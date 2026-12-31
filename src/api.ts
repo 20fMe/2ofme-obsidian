@@ -188,7 +188,7 @@ export class TwoOfMeApi {
 	}
 
 	/** The browser came back: the one-time code is traded for the keys, kept once `own` has written whose vault it is. */
-	async finishSignIn(params: Record<string, string>, own: (account: string) => Promise<void>): Promise<void> {
+	async finishSignIn(params: Record<string, string>, own: (account: string, still: () => boolean) => Promise<void>): Promise<void> {
 		const { turn, attempt } = this;
 		const pending = this.pending;
 		if (!pending || params.state !== pending.state || Date.now() - pending.at > PENDING_MINUTES * 60_000) {
@@ -203,12 +203,13 @@ export class TwoOfMeApi {
 			redirect_uri: CALLBACK,
 		});
 		try {
-			// Disconnected, turned off, or Connect pressed again, meanwhile.
-			if (turn !== this.turn || attempt !== this.attempt) throw new Refused(400, 'Press Connect again.');
+			// Not disconnected, turned off, or Connect pressed again, meanwhile.
+			const still = () => turn === this.turn && attempt === this.attempt;
+			if (!still()) throw new Refused(400, 'Press Connect again.');
 			const whose = this.owner();
 			if (whose && whose !== signIn.account) throw new Refused(409, OTHER_ACCOUNT);
-			await own(signIn.account);
-			if (turn !== this.turn || this.owner() !== signIn.account || this.account() !== signIn.account) throw new Refused(409, OTHER_ACCOUNT);
+			await own(signIn.account, still);
+			if (this.owner() !== signIn.account || this.account() !== signIn.account) throw new Refused(409, OTHER_ACCOUNT);
 		} catch (e) {
 			await this.end(signIn);
 			throw e;

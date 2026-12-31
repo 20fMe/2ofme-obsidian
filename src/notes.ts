@@ -107,9 +107,26 @@ export class Notes {
 		return ids;
 	}
 
-	/** Obsidian is still reading some notes: who they are about can't be told yet. */
+	/** Older settings can say a note is where its id was taken out, here, since. */
+	stillAway(before: TwoOfMeData): void {
+		const { peopleNotes } = this.data();
+		for (const [id, note] of Object.entries(peopleNotes)) {
+			const file = before.peopleNotes[id]?.path === '' && this.app.vault.getFileByPath(note.path);
+			const read = file && this.app.metadataCache.getFileCache(file);
+			if (read && read.frontmatter?.[ID] !== id) note.path = '';
+		}
+	}
+
+	/** Files that came since Obsidian opened, until it has read them. */
+	readonly arrived = new Set<string>();
+
+	/** Obsidian is still reading some of them: who they are about can't be told yet. */
 	get reading(): boolean {
-		return this.app.vault.getMarkdownFiles().some((file) => file.stat.size > 0 && !this.app.metadataCache.getFileCache(file));
+		for (const path of this.arrived) {
+			const file = this.app.vault.getFileByPath(path);
+			if (!file || this.app.metadataCache.getFileCache(file)) this.arrived.delete(path);
+		}
+		return this.arrived.size > 0;
 	}
 
 	/** Obsidian read a note again. Its id was taken out, or another file took its place: it is the person's own now. */
@@ -138,7 +155,6 @@ export class Notes {
 				if (says !== null && says !== id) note.path = '';
 			}
 		}
-		data.copies = data.copies.filter((path) => this.app.vault.getFileByPath(path));
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			const kind = kinds.find(([folder]) => inside(file.path, folder));
 			if (!kind) continue;
@@ -156,7 +172,6 @@ export class Notes {
 			if (known) {
 				known.path = file.path;
 				delete known.deleted;
-				delete known.kept;
 			} else notes[id] = { path: file.path, wrote: {} };
 			if (notes === data.peopleNotes) {
 				delete device.gone[id];

@@ -329,3 +329,66 @@ test("Blake's sign-in cannot be written down: Alex's delete still waits, and goe
 	await pass(HOUR);
 	assert.equal(w.server.notes.size, 0);
 });
+
+test('settings that name nobody come back: only its account can sign in, until the plugin is uninstalled', async () => {
+	const w = await new World().start();
+	await w.arrives({ account: '', madeFor: 0, begun: false, peopleNotes: {}, companyNotes: {} });
+	w.server.account = BLAKE;
+	await w.signIn();
+	assert.equal(w.plugin.api.connected, false);
+	assert.equal(w.data.account, '');
+	await w.close();
+	w.app.dataJson = null;
+	await w.open();
+	await w.signIn();
+	assert.equal(w.data.account, BLAKE);
+});
+
+/** Runs something while the sign-in is being written down. */
+function duringSave(w: World, run: () => Promise<unknown>): void {
+	const save = w.inObsidian.saveData.bind(w.inObsidian);
+	w.inObsidian.saveData = async (data) => {
+		w.inObsidian.saveData = save;
+		await save(data);
+		await run();
+	};
+}
+
+test('Connect pressed again while the first sign-in is being written down: only the last one connects', async () => {
+	const w = await new World().open();
+	await w.plugin.connect();
+	const back = w.server.allow(w.browser.at(-1) ?? '');
+	duringSave(w, async () => {
+		w.server.account = BLAKE;
+		await w.plugin.connect();
+	});
+	w.inObsidian.protocol(back);
+	await settle();
+	assert.equal(w.plugin.api.connected, false);
+	w.inObsidian.protocol(w.server.allow(w.browser.at(-1) ?? ''));
+	await settle();
+	assert.equal(w.data.account, BLAKE);
+	assert.equal(w.plugin.api.connected, true);
+});
+
+test("Alex's settings come back while Blake's sign-in is being written down: Alex's delete still goes", async () => {
+	const w = await new World().start();
+	await w.write(DANA_NOTE, 'Hello');
+	await pass(MINUTE);
+	w.server.online = false;
+	await w.delete(DANA_NOTE);
+	await pass(2 * MINUTE);
+	w.server.online = true;
+	const alexs = w.data;
+	w.server.account = BLAKE;
+	await w.arrives(blakes(w));
+	duringSave(w, () => w.arrives(alexs));
+	await w.signIn();
+	assert.equal(w.data.account, 'mark-of-alex');
+	w.server.account = 'mark-of-alex';
+	await w.close();
+	await w.open();
+	await w.signIn();
+	await pass(HOUR);
+	assert.equal(w.server.notes.size, 0);
+});
